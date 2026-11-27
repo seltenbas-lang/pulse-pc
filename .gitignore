@@ -1,0 +1,16 @@
+# build output
+/target/
+/dist/
+android/build/
+android/app/build/
+android/.gradle/
+android/app/src/main/jniLibs/
+android/local.properties
+
+# the release signing key and its passwords never go in the repository
+*.jks
+*.keystore
+signing.env
+
+.DS_Store
+*.log

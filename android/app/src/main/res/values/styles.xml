@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- no AndroidX: the framework's own dark theme, Pulse's background behind the first frame -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/pulse_background</item>
+        <item name="android:statusBarColor">@color/pulse_background</item>
+        <item name="android:navigationBarColor">#211F26</item>
+    </style>
+    <color name="pulse_background">#121214</color>
+</resources>

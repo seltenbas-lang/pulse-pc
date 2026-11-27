@@ -1,0 +1,40 @@
+name: Windows build
+
+# Builds Pulse for Windows (pulse.exe) on GitHub's Windows machine and keeps it as a download on the
+# run's page (Artifacts -> pulse-<version>-windows). Runs on every push to main, or from the Actions
+# tab: Windows build -> Run workflow.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        shell: bash
+        run: echo "version=$(./bump-version.sh --show)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p pulse-app --bin pulse
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/pulse
+          cp target/release/pulse.exe dist/pulse/
+          cp LICENSE LEGAL.md dist/pulse/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulse-${{ steps.v.outputs.version }}-windows
+          path: dist/pulse
