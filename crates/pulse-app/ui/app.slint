@@ -1040,6 +1040,11 @@ export component AppWindow inherits Window {
     callback cycle-repeat();
     callback toggle-shuffle();
     callback volume-changed(float);
+    // the output device: "System default", then the system's outputs; 0 = the default
+    in property <[string]> out-devices: ["System default"];
+    in property <int> out-device: 0;
+    callback list-devices();
+    callback pick-device(int);
     callback audio-changed();
     callback audio-preset(int);
     callback audio-reset();
@@ -2031,8 +2036,36 @@ export component AppWindow inherits Window {
                 clicked => { if (root.side-open && root.side-tab == 0) { root.side-open = false; } else { root.side-open = true; root.side-tab = 0; } }
             }
             IconButton { y: (root.bar-h - 40px) / 2; stroke-path: Icons.sliders; clicked => { root.audio-open = true; } }
-            Rectangle { width: 6px; }
-            Icon { stroke-path: Icons.volume; width: 18px; height: 18px; y: (root.bar-h - 18px) / 2; }
+            // the speaker: choose where Pulse plays
+            Rectangle {
+                width: 40px; height: 40px; y: (root.bar-h - 40px) / 2; border-radius: 20px;
+                background: spta.pressed ? Theme.ov.with-alpha(0.12) : spta.has-hover ? Theme.ov.with-alpha(0.07) : transparent;
+                animate background { duration: (120ms) * Prefs.motion; }
+                spta := TouchArea { clicked => { root.list-devices(); devpop.show(); } }
+                Icon { stroke-path: Icons.volume; tint: spta.has-hover ? Theme.text : Theme.muted; width: 18px; height: 18px; }
+                devpop := PopupWindow {
+                    width: 300px; x: 40px - self.width;
+                    y: -(root.out-devices.length * 40px + 56px) - 8px;
+                    height: root.out-devices.length * 40px + 56px;
+                    Rectangle {
+                        background: Theme.menu; border-radius: 16px; drop-shadow-blur: 16px; drop-shadow-color: #00000080;
+                        VerticalLayout {
+                            padding: 6px;
+                            HorizontalLayout { height: 32px; padding-left: 12px; Text { text: "Play on"; color: Theme.muted; font-size: (12.35px) * Theme.fk; font-weight: 600; vertical-alignment: center; } }
+                            for d[i] in root.out-devices: Rectangle {
+                                height: 40px; border-radius: 10px;
+                                background: dvta.pressed ? Theme.ov.with-alpha(0.1) : dvta.has-hover ? Theme.ov.with-alpha(0.06) : root.out-device == i ? Theme.ov.with-alpha(0.04) : transparent;
+                                dvta := TouchArea { clicked => { root.pick-device(i); } }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                    Text { text: d; color: Theme.text; font-size: (13.3px) * Theme.fk; font-weight: root.out-device == i ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    if root.out-device == i: Icon { stroke-path: "M20 6 9 17l-5-5"; tint: Theme.text; width: 16px; height: 16px; y: 12px; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Slider { width: 120px; track: 6px; y: (root.bar-h - self.height) / 2; minimum: 0; maximum: 1; value: root.volume; changed(v) => { root.volume = v; root.volume-changed(v); } }
         }
     }
@@ -2062,6 +2095,13 @@ export component AppWindow inherits Window {
                     Icon { stroke-path: Icons.sliders; tint: Theme.text; width: 18px; height: 18px; y: 9px; }
                     Text { text: "Audio"; color: Theme.text; font-size: (19px) * Theme.fk; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
                     IconButton { icon-size: 16px; stroke-path: Icons.close; clicked => { root.audio-open = false; } }
+                }
+                // where Pulse plays (also under the speaker in the player bar)
+                VerticalLayout {
+                    spacing: 6px;
+                    init => { root.list-devices(); }
+                    Text { text: "Output device"; color: Theme.muted; font-size: (12.35px) * Theme.fk; font-weight: 600; }
+                    Dropdown { options: root.out-devices; current: root.out-device; picked(i) => { root.pick-device(i); } }
                 }
                 Rectangle {
                     height: 44px; border-radius: 22px; background: Theme.surface;

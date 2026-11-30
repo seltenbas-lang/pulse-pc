@@ -3,6 +3,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("icons/pulse.ico");
+        // the name Windows shows in the volume mixer, Task Manager and "Open with"
+        res.set("FileDescription", "Pulse");
+        res.set("ProductName", "Pulse");
         // INFALLIBLE: a Windows build without its icon should stop with the reason.
         res.compile().unwrap_or_else(|e| panic!("icon: {e}"));
     }

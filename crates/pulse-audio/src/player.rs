@@ -35,9 +35,13 @@ enum Cmd {
     Eq(EqSettings),
     Rate(f64),
     Stop,
+    /// Switch to the output device with this name (None: the system's default).
+    Device,
 }
 
 struct Shared {
+    /// The output device chosen in Pulse, by name; None follows the system's default.
+    device: Mutex<Option<String>>,
     buf: Mutex<VecDeque<f32>>,
     playing: AtomicBool,
     /// f32 bits.
@@ -155,6 +159,7 @@ impl Player {
             played_at: AtomicU64::new(0),
             epoch: Instant::now(),
             broken: AtomicBool::new(false),
+            device: Mutex::new(None),
         });
         let state = Arc::new(Mutex::new(Clock {
             rate: 1.0,
@@ -198,6 +203,11 @@ impl Player {
     }
     pub fn stop(&self) {
         let _ = self.tx.send(Cmd::Stop);
+    }
+    /// Plays on the output device with this name (see [`output_devices`]); None: the default.
+    pub fn set_device(&self, name: Option<String>) {
+        *self.shared.device.lock().unwrap_or_else(|e| e.into_inner()) = name;
+        let _ = self.tx.send(Cmd::Device);
     }
     pub fn set_volume(&self, v: f32) {
         self.shared
@@ -340,9 +350,30 @@ impl Resampler {
     }
 }
 
-/// Opens the default output; `None` when there is none (the player then keeps time silently).
+/// The names of the outputs the system offers (speakers, headphones, HDMI, Bluetooth ...).
+pub fn output_devices() -> Vec<String> {
+    let mut names: Vec<String> = cpal::default_host()
+        .output_devices()
+        .map(|ds| ds.map(|d| d.to_string()).collect())
+        .unwrap_or_default();
+    names.dedup();
+    names
+}
+
+/// Opens the chosen output (or the default one, also when the chosen one is gone); `None` when
+/// there is none (the player then keeps time silently).
 fn open_output(shared: &Arc<Shared>) -> Option<(cpal::Stream, f64)> {
-    let device = cpal::default_host().default_output_device()?;
+    let host = cpal::default_host();
+    let wanted = shared.device.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let chosen = wanted.and_then(|name| {
+        host.output_devices()
+            .ok()?
+            .find(|d| d.to_string() == name)
+    });
+    let device = match chosen {
+        Some(d) => d,
+        None => host.default_output_device()?,
+    };
     let config = device.default_output_config().ok()?;
     let device_rate = f64::from(config.sample_rate());
     let out_channels = usize::from(config.channels());
@@ -549,6 +580,16 @@ fn run(
                         &clock,
                     );
                 }
+            }
+            Ok(Cmd::Device) => {
+                // a fresh output on the chosen device (it starts playing if a song is playing)
+                if running {
+                    if let Some(st) = &output {
+                        let _ = st.pause();
+                    }
+                    running = false;
+                }
+                reconnect = true;
             }
             Ok(Cmd::Eq(s)) => {
                 eq_settings = s;

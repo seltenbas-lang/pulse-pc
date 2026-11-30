@@ -3,4 +3,4 @@
 pub mod dsp;
 pub mod player;
 
-pub use player::{Event, Growing, Player};
+pub use player::{Event, Growing, Player, output_devices};

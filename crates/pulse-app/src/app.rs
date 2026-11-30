@@ -870,6 +870,12 @@ fn wire(ui: &AppWindow) {
             a.persist();
         });
     });
+    ui.on_list_devices(|| {
+        with(|a| a.list_devices());
+    });
+    ui.on_pick_device(|i| {
+        with(|a| a.pick_device(i));
+    });
     ui.on_volume_changed(|v| {
         with(|a| {
             a.volume = v;
@@ -1435,9 +1441,39 @@ impl App {
         self.toast(&format!("Opened {}", js::str_or_empty(p.get("name"))));
     }
 
+    /// The output list for the speaker menu and the Audio sheet: "System default", then each device.
+    fn list_devices(&mut self) {
+        let mut names = vec![SharedString::from("System default")];
+        let devices = pulse_audio::output_devices();
+        let chosen = self.store.get("pulse_output_device").unwrap_or("").to_string();
+        let mut current = 0;
+        for (i, d) in devices.iter().enumerate() {
+            if *d == chosen {
+                current = i as i32 + 1;
+            }
+            names.push(d.as_str().into());
+        }
+        self.ui.set_out_devices(ModelRc::new(VecModel::from(names)));
+        self.ui.set_out_device(current);
+    }
+
+    fn pick_device(&mut self, i: i32) {
+        let devices = pulse_audio::output_devices();
+        let name = if i <= 0 { None } else { devices.get(i as usize - 1).cloned() };
+        self.store.set("pulse_output_device", name.as_deref().unwrap_or(""));
+        self.persist();
+        self.player.set_device(name.clone());
+        self.list_devices();
+        self.toast(&format!("Playing on {}", name.as_deref().unwrap_or("the system's default output")));
+    }
+
     fn restore_settings(&mut self) {
         self.volume = self.store.number("pulse_volume", 0.85).clamp(0.0, 1.0) as f32;
         self.ui.set_volume(self.volume);
+        // the output device chosen in Pulse (pulse_output_device; missing = the system's default)
+        let device = self.store.get("pulse_output_device").filter(|d| !d.is_empty()).map(str::to_string);
+        self.player.set_device(device);
+        self.list_devices();
         self.repeat = match self.store.get("pulse_repeat") {
             Some("1") => Repeat::One,
             Some("all" | "inf") => Repeat::All,
