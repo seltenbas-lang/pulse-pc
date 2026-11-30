@@ -332,6 +332,8 @@ struct App {
     /// the playing song's file, and the one the app's engine has loaded
     current_file: Option<PathBuf>,
     engine_file: Option<PathBuf>,
+    /// The song played to its end and the engine let go of it (see reload_ended).
+    ended: bool,
     /// the equaliser does nothing (one of the conditions for handing over to Android's player)
     eq_flat: bool,
     /// Android's player turned this song down: don't keep asking (each try is a small hiccup)
@@ -606,6 +608,7 @@ pub fn run(platform: Platform) -> Result<(), String> {
         offloaded: false,
         current_file: None,
         engine_file: None,
+        ended: false,
         eq_flat: true,
         offload_refused: false,
         fail_streak: 0,
@@ -642,7 +645,7 @@ pub fn run(platform: Platform) -> Result<(), String> {
     // closing the window ends Pulse (on a PC; Android keeps its own lifecycle)
     #[cfg(not(target_os = "android"))]
     ui.window().on_close_requested(|| {
-        let _ = slint::quit_event_loop();
+        close_now();
         slint::CloseRequestResponse::HideWindow
     });
     #[cfg(not(target_os = "android"))]
@@ -653,6 +656,19 @@ pub fn run(platform: Platform) -> Result<(), String> {
         let _ = a.store.save();
     });
     r
+}
+
+/// Closing the window ends Pulse at once: save, then end the process. (Leaving the event loop and
+/// returning from main left pulse.exe running in the background on some PCs.)
+#[cfg(not(target_os = "android"))]
+fn close_now() {
+    with(|a| {
+        a.player.pause();
+        a.save_queue();
+        let _ = a.store.save();
+    });
+    journal("closed");
+    std::process::exit(0);
 }
 
 /// Pulse's own title bar (the window has no system frame): dragging the top bar moves the window,
@@ -701,9 +717,7 @@ fn wire_title_bar(ui: &AppWindow) {
             ui.set_is_max(m);
         }
     });
-    ui.on_win_close(|| {
-        let _ = slint::quit_event_loop();
-    });
+    ui.on_win_close(close_now);
 }
 
 /// The event loop. On Android a renderer error (the window's surface lost while another app, such as
@@ -849,7 +863,12 @@ fn wire(ui: &AppWindow) {
         with(App::prev);
     });
     ui.on_seek(|s| {
-        with(|a| a.player.seek(f64::from(s)));
+        with(|a| {
+            // a song that ended: load it again at the spot
+            if !a.reload_ended(f64::from(s), false) {
+                a.player.seek(f64::from(s));
+            }
+        });
     });
     ui.on_toggle_favorite(|| {
         with(|a| {
@@ -2279,6 +2298,7 @@ impl App {
         let token = self.token;
         self.current = Some(t.clone());
         self.loaded = false;
+        self.ended = false;
         self.player.stop();
         self.engine_file = None;
         self.offload_refused = false;
@@ -2410,9 +2430,30 @@ impl App {
         });
     }
 
+    /// After a song ended the engine holds nothing: load its file again at `pos` (and play).
+    /// False when there is nothing to reload (Android's player, or no file yet).
+    fn reload_ended(&mut self, pos: f64, play: bool) -> bool {
+        if !self.ended || self.offloaded {
+            return false;
+        }
+        let Some(path) = self.current_file.clone().or_else(|| self.engine_file.clone()) else {
+            return false;
+        };
+        self.ended = false;
+        self.engine_file = Some(path.clone());
+        self.player.load(path, pos);
+        if play {
+            self.player.play();
+        }
+        true
+    }
+
     fn toggle_play(&mut self) {
         if self.p_is_playing() {
             self.p_pause();
+        } else if self.reload_ended(0.0, true) {
+            self.lyric_index = -1;
+            self.ui.set_lyric_index(-1);
         } else if self.loaded {
             self.p_play();
         } else if let Some(i) = self.index {
@@ -2463,7 +2504,8 @@ impl App {
             Some(j)
         } else if i + 1 < n {
             Some(i + 1)
-        } else if self.repeat != Repeat::Off {
+        } else if self.repeat != Repeat::Off || user {
+            // the next button on the last song starts the list again
             Some(0)
         } else {
             None
@@ -2475,6 +2517,10 @@ impl App {
     }
 
     fn prev(&mut self) {
+        // the song ended: back to its start
+        if self.reload_ended(0.0, true) {
+            return;
+        }
         if self.p_position() > 3.0 {
             self.p_seek(0.0);
             return;
@@ -2496,6 +2542,7 @@ impl App {
         }
         match self.current_file.clone().or_else(|| self.engine_file.clone()) {
             Some(path) => {
+                self.ended = false;
                 self.engine_file = Some(path.clone());
                 self.player.load(path, 0.0);
                 self.player.play();
@@ -2773,6 +2820,8 @@ impl App {
                     }
                 }
                 Event::Ended => {
+                    // the engine lets go of a song when it ends: play / seek load it again
+                    self.ended = true;
                     if self.sleep == Sleep::EndOfTrack {
                         self.set_sleep(0);
                     } else {

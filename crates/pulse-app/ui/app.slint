@@ -342,7 +342,12 @@ component Progress inherits Rectangle {
     // update made the knob and the wave's end stutter)
     property <float> shown: root.frac;
     animate shown { duration: (root.playing && !ta.pressed ? 260ms : 0ms) * Prefs.motion; easing: linear; }
-    property <length> kx: ta.pressed ? ta.mouse-x.max(0px).min(root.width - 4px) : root.shown * (root.width - 4px);
+    // after a drag, the knob stays where it was let go until the player reports the new position
+    // (it used to jump back to the old one for a moment: a flicker)
+    property <float> held: -1;
+    changed frac => { if (root.held >= 0 && abs(root.frac - root.held) < 0.02) { root.held = -1; } }
+    hold-timer := Timer { interval: 1500ms; running: false; triggered => { self.running = false; root.held = -1; } }
+    property <length> kx: ta.pressed ? ta.mouse-x.max(0px).min(root.width - 4px) : root.held >= 0 ? root.held * (root.width - 4px) : root.shown * (root.width - 4px);
     // the wave flattens over 300ms when paused, like the original's
     property <float> amp: Prefs.wavy && root.playing ? 3 : 0;
     animate amp { duration: (300ms) * Prefs.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
@@ -367,7 +372,9 @@ component Progress inherits Rectangle {
     ta := TouchArea {
         pointer-event(e) => {
             if (e.kind == PointerEventKind.up) {
-                root.released(max(0, min(1, self.mouse-x / root.width)) * root.maximum);
+                root.held = max(0, min(1, self.mouse-x / root.width));
+                hold-timer.running = false; hold-timer.running = true;
+                root.released(root.held * root.maximum);
             }
         }
     }
