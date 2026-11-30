@@ -45,4 +45,5 @@ Name: "{autoprograms}\Pulse"; Filename: "{app}\pulse.exe"
 Name: "{autodesktop}\Pulse"; Filename: "{app}\pulse.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\pulse.exe"; Description: "Open Pulse"; Flags: nowait postinstall skipifsilent
+; also after a quiet install (Pulse's own updates), so Pulse comes back on its own
+Filename: "{app}\pulse.exe"; Description: "Open Pulse"; Flags: nowait postinstall

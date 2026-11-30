@@ -1,11 +1,24 @@
 //! Settings > About > Updates: new versions are published as releases of the app's GitHub
 //! repository. Pulse looks at the latest one (quietly once a day, or on "Check now"), and when it
-//! is newer, downloads its APK and opens Android's installer.
+//! is newer, downloads its installer and runs it: the APK on Android, Pulse-Setup-<version>.exe
+//! (from the pulse-pc repository) on a PC.
 
 use super::*;
 
 /// Where releases are published; full releases and betas (pre-releases) alike.
+#[cfg(target_os = "android")]
 pub const ALL_RELEASES: &str = "https://api.github.com/repos/seltenbas-lang/Pulse/releases?per_page=20";
+#[cfg(not(target_os = "android"))]
+pub const ALL_RELEASES: &str = "https://api.github.com/repos/seltenbas-lang/pulse-pc/releases?per_page=20";
+/// What this build installs: the APK, or the Windows installer.
+#[cfg(target_os = "android")]
+const PACKAGE: (&str, &str) = ("", ".apk");
+#[cfg(not(target_os = "android"))]
+const PACKAGE: (&str, &str) = ("Setup", ".exe");
+#[cfg(target_os = "android")]
+const AGENT: &str = "Pulse-Android";
+#[cfg(not(target_os = "android"))]
+const AGENT: &str = "Pulse-PC";
 const DAY_MS: f64 = 24.0 * 3600.0 * 1000.0;
 
 /// What a question shown with `App::ask` is about.
@@ -33,7 +46,10 @@ fn apk_of(release: &Value) -> Option<(String, String, u64)> {
     let version = js::str_or_empty(release.get("tag_name"));
     let apk = js::list(release.get("assets"))
         .iter()
-        .find(|a| js::str_or_empty(a.get("name")).ends_with(".apk"))
+        .find(|a| {
+            let name = js::str_or_empty(a.get("name"));
+            name.contains(PACKAGE.0) && name.ends_with(PACKAGE.1)
+        })
         .cloned()?;
     Some((
         version.trim_start_matches(['v', 'V']).to_string(),
@@ -50,7 +66,7 @@ async fn releases(net: &Net) -> Result<Vec<Release>, String> {
     let r = net
         .client
         .get(ALL_RELEASES)
-        .header("User-Agent", "Pulse-Android")
+        .header("User-Agent", AGENT)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -203,7 +219,7 @@ impl App {
         let net = self.net.clone();
         self.rt.spawn(async move {
             let file_version = version.split(' ').next().unwrap_or(&version).to_string();
-            let path = dir.join(format!("pulse-{file_version}.apk"));
+            let path = dir.join(format!("pulse-{file_version}{}", PACKAGE.1));
             let r: Result<(), String> = async {
                 // only this one: older downloads go
                 let _ = std::fs::remove_dir_all(&dir);
@@ -211,7 +227,7 @@ impl App {
                 let mut resp = net
                     .client
                     .get(&url)
-                    .header("User-Agent", "Pulse-Android")
+                    .header("User-Agent", AGENT)
                     .send()
                     .await
                     .map_err(|e| e.to_string())?;
@@ -246,6 +262,14 @@ impl App {
                         journal(&format!("update: {version} downloaded, opening the installer"));
                         match (a.platform.install_apk)(&path).as_str() {
                             "ok" => a.update.status = format!("Install Pulse {version} in the window that opened"),
+                            // a PC: the installer runs on its own and opens Pulse again
+                            "quit" => {
+                                a.save_queue();
+                                let _ = a.store.save();
+                                journal(&format!("update: installing {version}, closing"));
+                                #[cfg(not(target_os = "android"))]
+                                end_process();
+                            }
                             "permission" => {
                                 a.update.status = "Allow \"Install unknown apps\" for Pulse, then come back and press Update".into();
                                 a.toast("Allow Pulse to install apps, then press Update again");

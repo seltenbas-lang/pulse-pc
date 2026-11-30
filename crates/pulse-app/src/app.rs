@@ -152,7 +152,20 @@ impl Platform {
                 std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
                 Ok(p.display().to_string())
             }),
-            install_apk: Box::new(|_| "updates install themselves only on Android; download the new pulse-pc version from GitHub".to_string()),
+            // the Windows installer runs quietly (no questions) and opens Pulse again when it is done;
+            // "quit": Pulse closes so its files can be replaced
+            install_apk: Box::new(|p| {
+                if !cfg!(windows) {
+                    return format!("updates install on Windows (downloaded to {})", p.display());
+                }
+                match std::process::Command::new(p)
+                    .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"])
+                    .spawn()
+                {
+                    Ok(_) => "quit".to_string(),
+                    Err(e) => e.to_string(),
+                }
+            }),
             media: Box::new(|_| {}),
             media_commands: debug_commands(),
             offload: debug_offload(),

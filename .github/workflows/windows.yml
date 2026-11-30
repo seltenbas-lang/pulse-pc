@@ -4,10 +4,28 @@ name: Windows build
 # Artifacts -> Pulse-Setup-<version> (the installer, with a Start menu shortcut) and
 # pulse-<version>-windows (pulse.exe on its own). Runs on every push to main, or from the Actions
 # tab: Windows build -> Run workflow.
+#
+# Publishing an update: raise the version (./bump-version.sh), push, then Actions -> Windows build ->
+# Run workflow with "Publish as a release" ticked (or push a tag v<version>). The release carries
+# Pulse-Setup-<version>.exe; Pulse on every PC finds it (Settings -> About -> Updates, also checked
+# once a day), downloads it and installs it.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish as a release (v<version> from Cargo.toml), so Pulse updates itself on PCs
+        type: boolean
+        default: false
+      prerelease:
+        description: Pre-release (beta) - only PCs with "Get beta versions" on get it
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   exe:
@@ -52,3 +70,18 @@ jobs:
         with:
           name: pulse-${{ steps.v.outputs.version }}-windows
           path: dist/pulse
+
+      - name: Publish release
+        if: github.ref_type == 'tag' || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.v.outputs.version }}
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "::error::Pulse $v is already released. Raise the version (./bump-version.sh) and push before releasing again."; exit 1
+          fi
+          flags=""
+          if [ "${{ inputs.prerelease }}" = true ]; then flags="--prerelease"; fi
+          gh release create "v$v" "dist/Pulse-Setup-$v.exe" --target "$GITHUB_SHA" --title "Pulse for PC $v" $flags \
+            --notes "Download **Pulse-Setup-$v.exe** and run it. Pulse already installed updates itself (Settings → About → Updates)."
