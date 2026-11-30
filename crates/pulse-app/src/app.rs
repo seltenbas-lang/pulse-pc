@@ -625,6 +625,12 @@ pub fn run(platform: Platform) -> Result<(), String> {
     if crashed.is_some() {
         with(|a| a.toast("Pulse closed unexpectedly last time. Settings → About → Save diagnostics has the details"));
     }
+    // closing the window ends Pulse (on a PC; Android keeps its own lifecycle)
+    #[cfg(not(target_os = "android"))]
+    ui.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        slint::CloseRequestResponse::HideWindow
+    });
     let r = run_loop(&ui);
     with(|a| {
         a.save_queue();
