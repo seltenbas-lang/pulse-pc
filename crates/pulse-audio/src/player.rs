@@ -51,6 +51,9 @@ struct Shared {
     /// when `played` last moved (µs since `epoch`): the position runs on between the sound card's
     /// big callbacks instead of jumping by a whole callback (the progress bar stuttered)
     played_at: AtomicU64,
+    /// frames in the sound card's last callback: the position runs on for at most that long (some
+    /// Windows drivers take a big chunk at a time, and a fixed 0.1 s cap froze the bar in between)
+    chunk: AtomicU64,
     epoch: Instant,
     /// the output said it broke (Android disconnected it: a route change, or it sat paused in the
     /// background): the audio thread opens a new one
@@ -157,6 +160,7 @@ impl Player {
             volume: AtomicU32::new(0.85f32.to_bits()),
             played: AtomicU64::new(0),
             played_at: AtomicU64::new(0),
+            chunk: AtomicU64::new(0),
             epoch: Instant::now(),
             broken: AtomicBool::new(false),
             device: Mutex::new(None),
@@ -231,7 +235,8 @@ impl Player {
             let at = self.shared.played_at.load(Ordering::Relaxed);
             let now = self.shared.epoch.elapsed().as_micros() as u64;
             let since = now.saturating_sub(at) as f64 / 1e6;
-            pos += since.min(0.1) * c.rate;
+            let chunk = self.shared.chunk.load(Ordering::Relaxed) as f64 / c.device_rate;
+            pos += since.min(chunk.clamp(0.1, 2.0)) * c.rate;
         }
         if c.duration > 0.0 {
             pos.min(c.duration)
@@ -428,6 +433,7 @@ fn drain(cb: &Shared, data: &mut [f32], out_channels: usize) {
     cb.played.fetch_add(frames, Ordering::Relaxed);
     if frames > 0 {
         cb.played_at.store(cb.epoch.elapsed().as_micros() as u64, Ordering::Relaxed);
+        cb.chunk.store(frames, Ordering::Relaxed);
     }
 }
 

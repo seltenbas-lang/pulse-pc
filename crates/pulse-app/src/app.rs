@@ -30,6 +30,8 @@ mod lyrics_tools;
 mod updates;
 mod profiles;
 mod settings;
+#[cfg(not(target_os = "android"))]
+mod discord;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const HISTORY_CAP: usize = 100;
@@ -1602,6 +1604,8 @@ impl App {
         let device = self.store.get("pulse_output_device").filter(|d| !d.is_empty()).map(str::to_string);
         self.player.set_device(device);
         self.list_devices();
+        #[cfg(not(target_os = "android"))]
+        discord::set_enabled(self.adv("discord", true));
         self.repeat = match self.store.get("pulse_repeat") {
             Some("1") => Repeat::One,
             Some("all" | "inf") => Repeat::All,
@@ -2992,6 +2996,8 @@ impl App {
                 .duration()
                 .max(js::num_or_zero(t.get("duration"))),
         };
+        #[cfg(not(target_os = "android"))]
+        discord::update(&info.title, &info.artist, &info.artwork_url, playing, pos, info.duration);
         if info.title != self.last_media.title
             || info.playing != self.last_media.playing
             || (info.position - self.last_media.position).abs() >= 5.0

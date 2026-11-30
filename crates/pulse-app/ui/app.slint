@@ -320,15 +320,23 @@ component Slider inherits Rectangle {
 // (pulse_progress_knob) and the unplayed track (pulse_progress_bg).
 // a 512px run of wave (amplitude 3px); copies are laid end to end and slid along
 component WaveLine inherits Path {
+    // how far the wave has travelled: the drawing slides inside the element (moving the element
+    // itself left of the bar's start made the wave's start jump about once a second)
+    in property <float> shift;
+    viewbox-x: root.shift;
+    viewbox-y: 0;
     viewbox-width: 512;
     viewbox-height: 28;
     width: 512px;
     height: 28px;
+    clip: true;
     fill: transparent;
     stroke: Theme.primary;
     stroke-width: 4px;
     stroke-line-cap: round;
-    commands: "M0 14 C5.33 10 10.67 10 16 14 C21.33 18 26.67 18 32 14 C37.33 10 42.67 10 48 14 C53.33 18 58.67 18 64 14 C69.33 10 74.67 10 80 14 C85.33 18 90.67 18 96 14 C101.33 10 106.67 10 112 14 C117.33 18 122.67 18 128 14 C133.33 10 138.67 10 144 14 C149.33 18 154.67 18 160 14 C165.33 10 170.67 10 176 14 C181.33 18 186.67 18 192 14 C197.33 10 202.67 10 208 14 C213.33 18 218.67 18 224 14 C229.33 10 234.67 10 240 14 C245.33 18 250.67 18 256 14 C261.33 10 266.67 10 272 14 C277.33 18 282.67 18 288 14 C293.33 10 298.67 10 304 14 C309.33 18 314.67 18 320 14 C325.33 10 330.67 10 336 14 C341.33 18 346.67 18 352 14 C357.33 10 362.67 10 368 14 C373.33 18 378.67 18 384 14 C389.33 10 394.67 10 400 14 C405.33 18 410.67 18 416 14 C421.33 10 426.67 10 432 14 C437.33 18 442.67 18 448 14 C453.33 10 458.67 10 464 14 C469.33 18 474.67 18 480 14 C485.33 10 490.67 10 496 14 C501.33 18 506.67 18 512 14";
+    // from -64: the first stretch of a path is not drawn (the wave's start went missing and jumped);
+    // one wavelength more than the element shows on the right, for the sliding
+    commands: "M-64 14 C-58.67 10 -53.33 10 -48 14 C-42.67 18 -37.33 18 -32 14 C-26.67 10 -21.33 10 -16 14 C-10.67 18 -5.33 18 0 14 C5.33 10 10.67 10 16 14 C21.33 18 26.67 18 32 14 C37.33 10 42.67 10 48 14 C53.33 18 58.67 18 64 14 C69.33 10 74.67 10 80 14 C85.33 18 90.67 18 96 14 C101.33 10 106.67 10 112 14 C117.33 18 122.67 18 128 14 C133.33 10 138.67 10 144 14 C149.33 18 154.67 18 160 14 C165.33 10 170.67 10 176 14 C181.33 18 186.67 18 192 14 C197.33 10 202.67 10 208 14 C213.33 18 218.67 18 224 14 C229.33 10 234.67 10 240 14 C245.33 18 250.67 18 256 14 C261.33 10 266.67 10 272 14 C277.33 18 282.67 18 288 14 C293.33 10 298.67 10 304 14 C309.33 18 314.67 18 320 14 C325.33 10 330.67 10 336 14 C341.33 18 346.67 18 352 14 C357.33 10 362.67 10 368 14 C373.33 18 378.67 18 384 14 C389.33 10 394.67 10 400 14 C405.33 18 410.67 18 416 14 C421.33 10 426.67 10 432 14 C437.33 18 442.67 18 448 14 C453.33 10 458.67 10 464 14 C469.33 18 474.67 18 480 14 C485.33 10 490.67 10 496 14 C501.33 18 506.67 18 512 14 C517.33 10 522.67 10 528 14 C533.33 18 538.67 18 544 14";
 }
 
 component Progress inherits Rectangle {
@@ -355,16 +363,26 @@ component Progress inherits Rectangle {
         x: root.kx + 8px; width: max(0px, root.width - root.kx - 8px);
         height: 4px; border-radius: 2px; background: Theme.ov.with-alpha(0.200);
     }
+    // how far the wave has travelled (px, one 32px wavelength per second)
+    property <float> shift: Prefs.awake && Prefs.motion > 0 && root.amp > 0 ? mod(animation-tick() / 1ms * 0.032, 32) : 0;
+    property <length> wave-end: max(0px, root.kx - 4px);
     Rectangle {
-        x: 0; width: max(0px, root.kx - 4px); height: root.height; clip: true;
+        x: 0; width: root.wave-end; height: root.height; clip: true;
         // playing: the wave travels one wavelength (32px) per second; paused: it fades into a line
-        // three 512px copies end to end: long single paths get cut off by the renderer
-        for k in 3: WaveLine {
-            x: k * 512px - 1px * (Prefs.awake && Prefs.motion > 0 && root.amp > 0 ? mod(animation-tick() / 1ms * 0.032, 32) : 0);
+        // 512px copies end to end, as many as the bar needs: long single paths get cut off by the renderer
+        for k in ceil(root.width / 512px) + 1: WaveLine {
+            x: k * 512px;
+            shift: root.shift;
             y: (root.height - 28px) / 2;
             opacity: root.amp / 3;
         }
         Rectangle { y: (root.height - 4px) / 2; height: 4px; border-radius: 2px; background: Theme.primary; opacity: 1 - root.amp / 3; }
+    }
+    // a round end where the wave is cut off (the cut was a hard square edge that jumped up and down)
+    if root.wave-end > 2px: Rectangle {
+        width: 4.4px; height: 4.4px; border-radius: 2.2px; background: Theme.primary;
+        x: root.wave-end - 2.2px;
+        y: root.height / 2 - 2.2px + 1px * root.amp * sin(360deg * mod(root.wave-end / 1px + root.shift, 32) / 32);
     }
     if Prefs.knob: Rectangle {
         x: root.kx; width: 4px; height: 20px; border-radius: 2px; background: Theme.primary;

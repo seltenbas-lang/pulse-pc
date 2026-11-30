@@ -92,6 +92,7 @@ const SIMPLE: &[(&str, Kind)] = &[
     ("pulse_lyrics_gradient_tightness", Kind::Num(2.0, 2.0, 24.0)),
     ("lyrics_autoscroll", Kind::Adv(true)),
     ("light_thumbs", Kind::Adv(true)),
+    ("discord", Kind::Adv(true)),
     ("trim_bg", Kind::Adv(true)),
     ("pulse_fps_cap", Kind::Choice(&["0", "60", "30"], 0)),
     ("pulse_stream_timeout", Kind::Num(12.0, 5.0, 30.0)),
@@ -255,6 +256,8 @@ impl App {
                     Self::buttons("lastfm", "Last.fm scrobbling", "Send the songs you play to your Last.fm profile", &["Connect"])
                         .disabled(true)
                         .note("Not in this version yet: Last.fm needs Pulse's API key and a sign-in page."),
+                    #[cfg(not(target_os = "android"))]
+                    self.toggle("discord", "Show on Discord", "Your Discord status shows the song, the artist, the cover and the time while you listen"),
                 ]),
                 group("Import playlists from", "", vec![
                     Self::buttons("import_spotify", "Spotify", "", &["Import"]).disabled(true).note("Not in this version yet (it needs a Spotify sign-in)."),
@@ -588,6 +591,10 @@ impl App {
                 }
                 if id == "pulse_theme_mode" && self.choice_str(id) != "auto" {
                     // leaving Auto: nothing else to undo, the stored accent comes back
+                }
+                #[cfg(not(target_os = "android"))]
+                if id == "discord" {
+                    super::discord::set_enabled(v != 0.0);
                 }
                 if id == "light_thumbs" {
                     self.arts.clear();
