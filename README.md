@@ -14,9 +14,11 @@ This is **Pulse for PC**: the same Rust code as the [Pulse phone app](https://gi
 built for Windows 10/11 (64-bit).
 
 Open the [Actions tab](../../actions/workflows/windows.yml), click the newest green **Windows build**
-run, and download **pulse-<version>-windows** under Artifacts. Unzip it and double-click `pulse.exe`.
-Windows may show "Windows protected your PC" the first time because the app isn't signed: click
-**More info → Run anyway**.
+run, and download **Pulse-Setup-<version>** under Artifacts. Unzip it and run `Pulse-Setup-<version>.exe`:
+it installs Pulse for you (no admin needed) and adds it to the Start menu, with a desktop shortcut if
+you tick it. Windows may show "Windows protected your PC" the first time because the installer isn't
+signed: click **More info → Run anyway**. Uninstall it from Settings → Apps like any other app.
+(**pulse-<version>-windows** is the same app without the installer.)
 
 Where things go: your music is read from your **Music** folder; settings, playlists and downloads are
 kept in `%APPDATA%\Pulse`; exported files land in **Downloads**.

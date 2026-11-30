@@ -1,7 +1,8 @@
 name: Windows build
 
-# Builds Pulse for Windows (pulse.exe) on GitHub's Windows machine and keeps it as a download on the
-# run's page (Artifacts -> pulse-<version>-windows). Runs on every push to main, or from the Actions
+# Builds Pulse for Windows on GitHub's Windows machine and keeps two downloads on the run's page:
+# Artifacts -> Pulse-Setup-<version> (the installer, with a Start menu shortcut) and
+# pulse-<version>-windows (pulse.exe on its own). Runs on every push to main, or from the Actions
 # tab: Windows build -> Run workflow.
 on:
   push:
@@ -33,6 +34,19 @@ jobs:
           mkdir -p dist/pulse
           cp target/release/pulse.exe dist/pulse/
           cp LICENSE LEGAL.md dist/pulse/
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /DAppVersion=${{ steps.v.outputs.version }} /DSourceDir=..\dist\pulse installer\pulse.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-Setup-${{ steps.v.outputs.version }}
+          path: dist/Pulse-Setup-${{ steps.v.outputs.version }}.exe
 
       - uses: actions/upload-artifact@v4
         with:

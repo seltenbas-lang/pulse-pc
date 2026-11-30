@@ -187,17 +187,18 @@ component IconButton inherits Rectangle {
     width: 40px;
     height: 40px;
     border-radius: self.height / 2;
-    background: ta.pressed ? root.pressed-bg : transparent;
+    background: ta.pressed ? root.pressed-bg : ta.has-hover ? Theme.ov.with-alpha(0.07) : transparent;
+    animate background { duration: (120ms) * Prefs.motion; }
     rip := Ripple { border-radius: root.border-radius; }
     ta := TouchArea {
         pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { rip.start(self.mouse-x, self.mouse-y); } } clicked => { root.clicked(); } }
-    Icon { stroke-path: root.stroke-path; fill-path: root.fill-path; tint: root.tint; width: root.icon-size; height: root.icon-size; }
+    Icon { stroke-path: root.stroke-path; fill-path: root.fill-path; tint: ta.has-hover && root.tint == Theme.muted ? Theme.text : root.tint; width: root.icon-size; height: root.icon-size; }
 }
 
 // a text pill button ("Select", "Clear history", "Not now")
 component Pill inherits Rectangle {
-    transform-scale: ta.pressed ? 0.95 : 1;
-    animate transform-scale { duration: (250ms) * Prefs.motion; delay: 80ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    transform-scale: ta.pressed ? 0.95 : ta.has-hover ? 1.03 : 1;
+    animate transform-scale { duration: (160ms) * Prefs.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
     in property <string> label;
     in property <string> stroke-path;
     in property <bool> primary; // white pill, dark text ("Add files", "Set up sync")
@@ -208,7 +209,8 @@ component Pill inherits Rectangle {
     width: row.preferred-width + 32px;
     border-radius: self.height / 2;
     property <bool> hl: root.primary && Prefs.highlight;
-    background: root.hl ? (ta.pressed ? Theme.primary.darker(0.13) : Theme.primary) : root.primary ? (ta.pressed ? Theme.pill-pressed : Theme.pill) : (!root.filled ? (ta.pressed ? Theme.ov.with-alpha(0.102) : Theme.ov.with-alpha(0.039)) : ta.pressed ? Theme.pill-pressed : #222222);
+    background: root.hl ? (ta.pressed ? Theme.primary.darker(0.13) : ta.has-hover ? Theme.primary.darker(0.06) : Theme.primary) : root.primary ? (ta.pressed || ta.has-hover ? Theme.pill-pressed : Theme.pill) : (!root.filled ? (ta.pressed ? Theme.ov.with-alpha(0.102) : ta.has-hover ? Theme.ov.with-alpha(0.08) : Theme.ov.with-alpha(0.039)) : ta.pressed ? Theme.pill-pressed : ta.has-hover ? #2C2C2C : #222222);
+    animate background { duration: (120ms) * Prefs.motion; }
     rip := Ripple { border-radius: root.border-radius; }
     ta := TouchArea {
         pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { rip.start(self.mouse-x, self.mouse-y); } } clicked => { root.clicked(); } }
@@ -228,13 +230,14 @@ component Chip inherits Rectangle {
     height: 33px;
     width: t.preferred-width + 28px;
     border-radius: 28px;
-    background: root.active ? Theme.ov.with-alpha(0.122) : transparent;
+    background: root.active ? Theme.ov.with-alpha(0.122) : ta.has-hover ? Theme.ov.with-alpha(0.06) : transparent;
+    animate background { duration: (120ms) * Prefs.motion; }
     rip := Ripple { border-radius: root.border-radius; }
     ta := TouchArea {
         pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { rip.start(self.mouse-x, self.mouse-y); } }
         clicked => { root.clicked(); }
     }
-    t := Text { text: root.label; color: root.active ? Theme.text : Theme.muted; font-size: (12.35px) * Theme.fk; font-weight: root.active ? 700 : 500; }
+    t := Text { text: root.label; color: root.active || ta.has-hover ? Theme.text : Theme.muted; font-size: (12.35px) * Theme.fk; font-weight: root.active ? 700 : 500; }
 }
 
 component Art inherits Rectangle {
@@ -260,6 +263,10 @@ component SearchField inherits Rectangle {
     height: 40px;
     border-radius: self.height / 2;
     background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ov.with-alpha(0.35) : sfh.has-hover ? Theme.ov.with-alpha(0.16) : transparent;
+    animate border-color { duration: (150ms) * Prefs.motion; }
+    sfh := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
     HorizontalLayout {
         padding-left: 16px; padding-right: 16px; spacing: 12px;
         Icon { stroke-path: Icons.search; width: 16px; height: 16px; y: (parent.height - 16px) / 2; }
@@ -379,7 +386,8 @@ component TrackRowItem inherits Rectangle {
     callback more;
     height: 60px;
     border-radius: Prefs.corner-m;
-    background: ta.pressed ? Theme.ov.with-alpha(0.063) : item.playing ? Theme.ov.with-alpha(0.051) : transparent;
+    background: ta.pressed ? Theme.ov.with-alpha(0.063) : ta.has-hover ? Theme.ov.with-alpha(0.045) : item.playing ? Theme.ov.with-alpha(0.051) : transparent;
+    animate background { duration: (120ms) * Prefs.motion; }
     rip := Ripple { border-radius: root.border-radius; }
     ta := TouchArea {
         pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { rip.start(self.mouse-x, self.mouse-y); } } clicked => { root.clicked(); } }
@@ -858,6 +866,15 @@ component LibRow inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Pulse";
+    icon: @image-url("../icons/pulse.png");
+    // Pulse draws its own title bar (WinBar below); Rust moves, resizes, minimizes and maximizes
+    no-frame: true;
+    in property <bool> is-max;
+    callback win-drag();
+    callback win-resize(int); // 0 n, 1 e, 2 s, 3 w, 4 ne, 5 nw, 6 se, 7 sw
+    callback win-min();
+    callback win-max();
+    callback win-close();
     background: Theme.bg-solid;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -1052,10 +1069,11 @@ export component AppWindow inherits Window {
     animate art-k { duration: (root.art-anim ? 320ms : 0ms) * Prefs.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
     changed now-art => { root.art-anim = false; root.art-k = 0; art-timer.running = true; }
     art-timer := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.art-anim = true; root.art-k = 1; } }
-    property <length> top-inset: root.safe-area-insets.top;
+    // on a PC: the narrow (phone) layout sits under Pulse's own 34px title bar
+    property <length> top-inset: Screen.wide ? 0px : 34px;
     // the Audio sheet's preset chips: three to a row, two on narrow phones
     property <int> preset-cols: root.width < 370px ? 2 : 3;
-    property <length> bottom-inset: root.safe-area-insets.bottom;
+    property <length> bottom-inset: 0px;
 
     // ---------- Settings > Theme > Background (#custom-bg): the picture under everything, object-fit
     // cover, at its opacity; the page colour goes over it at the interface opacity ----------
@@ -1183,7 +1201,8 @@ export component AppWindow inherits Window {
                             property <Tile> t: i < root.tiles.length ? root.tiles[i] : { kind: -1 };
                             height: 56px; horizontal-stretch: 1;
                             border-radius: Prefs.corner-m; clip: true;
-                            background: t.kind < 0 ? transparent : ta.pressed ? Theme.menu : Theme.tile;
+                            background: t.kind < 0 ? transparent : ta.pressed ? Theme.menu : ta.has-hover ? Theme.thumb : Theme.tile;
+                            animate background { duration: (120ms) * Prefs.motion; }
                             ta := TouchArea { enabled: t.kind >= 0; clicked => { root.tile-clicked(i); } }
                             if t.kind >= 0: HorizontalLayout {
                                 spacing: 12px; padding-right: 12px;
@@ -1214,7 +1233,8 @@ export component AppWindow inherits Window {
                                 width: root.card; spacing: 6px; alignment: start;
                                 Rectangle {
                                     width: root.card; height: root.card; border-radius: Prefs.corner-m; border-width: 2px; border-color: Theme.ov.with-alpha(0.149);
-                                    background: nta.pressed ? Theme.ov.with-alpha(0.051) : transparent;
+                                    background: nta.pressed ? Theme.ov.with-alpha(0.08) : nta.has-hover ? Theme.ov.with-alpha(0.05) : transparent;
+                                    animate background { duration: (120ms) * Prefs.motion; }
                                     nta := TouchArea { clicked => { root.new-playlist(); } }
                                     Icon { stroke-path: Icons.plus; tint: Theme.text; width: 36px; height: 36px; }
                                 }
@@ -1225,7 +1245,10 @@ export component AppWindow inherits Window {
                                 width: root.card; spacing: 6px; alignment: start;
                                 Rectangle {
                                     width: root.card; height: root.card; border-radius: Prefs.corner-m; background: Theme.tile; clip: true;
-                                    TouchArea { clicked => { root.playlist-clicked(i); } }
+                                    transform-scale: pcta.has-hover ? 1.03 : 1;
+                                    animate transform-scale { duration: (180ms) * Prefs.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
+                                    drop-shadow-blur: pcta.has-hover ? 18px : 0px; drop-shadow-color: #00000080;
+                                    pcta := TouchArea { clicked => { root.playlist-clicked(i); } }
                                     if pl.art.width > 0: Image { source: pl.art; width: 100%; height: 100%; image-fit: cover; }
                                     if pl.art.width == 0: Icon { stroke-path: Icons.music; tint: Theme.faint; width: 48px; height: 48px; }
                                 }
@@ -1359,7 +1382,7 @@ export component AppWindow inherits Window {
                                 property <bool> shown: root.settings-query == "" || s.match;
                                 height: shown ? 49px : 0px; visible: shown;
                                 border-radius: 14px;
-                                background: setta.pressed ? Theme.ov.with-alpha(0.051) : transparent;
+                                background: setta.pressed ? Theme.ov.with-alpha(0.08) : setta.has-hover ? Theme.ov.with-alpha(0.045) : transparent;
                                 setta := TouchArea { clicked => { root.settings-page = i + 1; root.open-settings(i + 1); } }
                                 HorizontalLayout {
                                     padding-left: 15px; padding-right: 15px; spacing: 14px;
@@ -1721,12 +1744,20 @@ export component AppWindow inherits Window {
     // ---------- top bar: back / forward, home, search, sources, settings, profile ----------
     if Screen.wide: Rectangle {
         x: 0; y: 0; width: root.width; height: 64px;
+        TouchArea {
+            moved => { if (self.pressed) { root.win-drag(); } }
+            double-clicked => { root.win-max(); }
+        }
         HorizontalLayout {
-            padding-left: 16px; padding-right: 16px; spacing: 4px;
+            padding-left: 16px; padding-right: 150px; spacing: 4px;
             Rectangle {
-                width: 36px;
-                Path { width: 26px; height: 26px; viewbox-width: 24; viewbox-height: 24; fill: Theme.text; commands: Icons.mark-big; }
-                Path { width: 26px; height: 26px; viewbox-width: 24; viewbox-height: 24; fill: Theme.text; commands: Icons.mark-small; }
+                width: 40px;
+                Image {
+                    width: 32px; height: 32px; source: @image-url("../icons/pulse.png");
+                    transform-scale: lta.pressed ? 0.92 : lta.has-hover ? 1.1 : 1;
+                    animate transform-scale { duration: (180ms) * Prefs.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
+                }
+                lta := TouchArea { mouse-cursor: pointer; clicked => { root.nav(0); } }
             }
             Rectangle { width: 8px; }
             IconButton { y: 12px; stroke-path: Icons.chevron-left; tint: root.back-page >= 0 ? Theme.text : Theme.faint; clicked => { root.go-back(); } }
@@ -2128,7 +2159,7 @@ export component AppWindow inherits Window {
                 if root.menu-title != "": Text { text: root.menu-title; color: Theme.muted; font-size: (12.35px) * Theme.fk; height: 36px; vertical-alignment: center; overflow: elide; }
                 for label[i] in root.menu-items: Rectangle {
                     height: 48px; border-radius: 16px;
-                    background: ita.pressed ? Theme.ov.with-alpha(0.078) : transparent;
+                    background: ita.pressed ? Theme.ov.with-alpha(0.078) : ita.has-hover ? Theme.ov.with-alpha(0.05) : transparent;
                     ita := TouchArea { clicked => { root.menu-open = false; root.menu-action(i); } }
                     Text { x: 16px; text: label; color: Theme.text; font-size: (14.25px) * Theme.fk; }
                 }
@@ -2259,6 +2290,49 @@ export component AppWindow inherits Window {
                 Pill { label: "Save"; primary: true; clicked => { root.sync-save(); } }
             }
         }
+    }
+
+    // ---------- Pulse's own title bar: drag strip (phone layout), window buttons, resize edges ----------
+    if !Screen.wide: Rectangle {
+        x: 0; y: 0; width: root.width; height: 34px; background: Theme.bar;
+        TouchArea {
+            moved => { if (self.pressed) { root.win-drag(); } }
+            double-clicked => { root.win-max(); }
+        }
+        HorizontalLayout {
+            padding-left: 10px; spacing: 8px;
+            Image { width: 18px; height: 18px; y: 8px; source: @image-url("../icons/pulse.png"); }
+            Text { text: "Pulse"; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    HorizontalLayout {
+        x: root.width - self.width; y: 0; width: 138px; height: 34px;
+        for b[i] in [
+            "M5 12h14",
+            root.is-max ? "M8 8h11v11H8zM5 15V5h10" : "M5 5h14v14H5z",
+            "M6 6l12 12M18 6 6 18",
+        ]: Rectangle {
+            width: 46px;
+            background: wbta.pressed ? (i == 2 ? #B3261E : Theme.ov.with-alpha(0.14)) : wbta.has-hover ? (i == 2 ? #C42B1C : Theme.ov.with-alpha(0.09)) : transparent;
+            animate background { duration: (100ms) * Prefs.motion; }
+            wbta := TouchArea {
+                clicked => { if (i == 0) { root.win-min(); } else if (i == 1) { root.win-max(); } else { root.win-close(); } }
+            }
+            Icon { stroke-path: b; stroke-w: 2.2px; tint: wbta.has-hover && i == 2 ? #FFFFFF : Theme.text; width: 14px; height: 14px; }
+        }
+    }
+    if !root.is-max: Rectangle {
+        property <length> e: 5px;
+        // edges, then corners
+        TouchArea { x: 12px; y: 0; width: root.width - 24px - 138px; height: parent.e; mouse-cursor: ns-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(0); } } }
+        TouchArea { x: root.width - parent.e; y: 12px; width: parent.e; height: root.height - 24px; mouse-cursor: ew-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(1); } } }
+        TouchArea { x: 12px; y: root.height - parent.e; width: root.width - 24px; height: parent.e; mouse-cursor: ns-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(2); } } }
+        TouchArea { x: 0; y: 12px; width: parent.e; height: root.height - 24px; mouse-cursor: ew-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(3); } } }
+        TouchArea { x: 0; y: 0; width: 12px; height: parent.e; mouse-cursor: nwse-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(5); } } }
+        TouchArea { x: 0; y: root.height - 12px; width: parent.e; height: 12px; mouse-cursor: nesw-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(7); } } }
+        TouchArea { x: root.width - 12px; y: root.height - parent.e; width: 12px; height: parent.e; mouse-cursor: nwse-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(6); } } }
+        TouchArea { x: root.width - parent.e; y: root.height - 12px; width: parent.e; height: 12px; mouse-cursor: nwse-resize; pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { root.win-resize(6); } } }
     }
 
     // nothing visible: drop-focus() moves the keyboard focus here, which closes the keyboard

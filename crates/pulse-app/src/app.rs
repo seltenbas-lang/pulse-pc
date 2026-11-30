@@ -645,12 +645,65 @@ pub fn run(platform: Platform) -> Result<(), String> {
         let _ = slint::quit_event_loop();
         slint::CloseRequestResponse::HideWindow
     });
+    #[cfg(not(target_os = "android"))]
+    wire_title_bar(&ui);
     let r = run_loop(&ui);
     with(|a| {
         a.save_queue();
         let _ = a.store.save();
     });
     r
+}
+
+/// Pulse's own title bar (the window has no system frame): dragging the top bar moves the window,
+/// the edges resize it, and the three buttons minimize, maximize / restore and close.
+#[cfg(not(target_os = "android"))]
+fn wire_title_bar(ui: &AppWindow) {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::window::ResizeDirection;
+    let w = ui.as_weak();
+    ui.on_win_drag(move || {
+        if let Some(ui) = w.upgrade() {
+            ui.window().with_winit_window(|win| {
+                let _ = win.drag_window();
+            });
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_win_resize(move |d| {
+        let dir = match d {
+            0 => ResizeDirection::North,
+            1 => ResizeDirection::East,
+            2 => ResizeDirection::South,
+            3 => ResizeDirection::West,
+            4 => ResizeDirection::NorthEast,
+            5 => ResizeDirection::NorthWest,
+            6 => ResizeDirection::SouthEast,
+            _ => ResizeDirection::SouthWest,
+        };
+        if let Some(ui) = w.upgrade() {
+            ui.window().with_winit_window(|win| {
+                let _ = win.drag_resize_window(dir);
+            });
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_win_min(move || {
+        if let Some(ui) = w.upgrade() {
+            ui.window().set_minimized(true);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_win_max(move || {
+        if let Some(ui) = w.upgrade() {
+            let m = !ui.window().is_maximized();
+            ui.window().set_maximized(m);
+            ui.set_is_max(m);
+        }
+    });
+    ui.on_win_close(|| {
+        let _ = slint::quit_event_loop();
+    });
 }
 
 /// The event loop. On Android a renderer error (the window's surface lost while another app, such as
