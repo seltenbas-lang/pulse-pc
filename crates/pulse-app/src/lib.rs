@@ -5,6 +5,8 @@ mod android;
 mod app;
 
 pub use app::{Offload, Platform, run};
+#[cfg(not(target_os = "android"))]
+pub use app::end_process;
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]

@@ -650,6 +650,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
     });
     #[cfg(not(target_os = "android"))]
     wire_title_bar(&ui);
+    #[cfg(windows)]
+    start_tray(&ui);
     let r = run_loop(&ui);
     with(|a| {
         a.save_queue();
@@ -668,7 +670,101 @@ fn close_now() {
         let _ = a.store.save();
     });
     journal("closed");
+    end_process();
+}
+
+/// Ends pulse.exe now. On Windows the normal exit waits on the audio driver's threads, and on some
+/// PCs that hung the closing window ("Not responding"); terminating skips that wait.
+#[cfg(not(target_os = "android"))]
+pub fn end_process() -> ! {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
     std::process::exit(0);
+}
+
+// ---------- the tray icon (Windows: by the clock, under "Show hidden icons") ----------
+
+#[cfg(windows)]
+thread_local! {
+    static TRAY: RefCell<Option<tray_icon::TrayIcon>> = const { RefCell::new(None) };
+}
+
+/// Pulse's icon by the clock: click it to bring Pulse back; right-click for Show Pulse,
+/// Play / Pause, Next and Quit. Its tooltip names the song playing.
+#[cfg(windows)]
+fn start_tray(ui: &AppWindow) {
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let Ok(img) = image::load_from_memory(include_bytes!("../icons/pulse.png")) else { return };
+    let img = image::imageops::resize(&img.to_rgba8(), 32, 32, image::imageops::FilterType::Lanczos3);
+    let Ok(icon) = tray_icon::Icon::from_rgba(img.into_raw(), 32, 32) else { return };
+    let show = MenuItem::new("Show Pulse", true, None);
+    let play = MenuItem::new("Play / Pause", true, None);
+    let next = MenuItem::new("Next", true, None);
+    let quit = MenuItem::new("Quit Pulse", true, None);
+    let menu = Menu::new();
+    let _ = menu.append_items(&[&show, &play, &next, &PredefinedMenuItem::separator(), &quit]);
+    let tray = match TrayIconBuilder::new()
+        .with_tooltip("Pulse")
+        .with_icon(icon)
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .build()
+    {
+        Ok(t) => t,
+        Err(e) => {
+            journal(&format!("tray: {e}"));
+            return;
+        }
+    };
+    TRAY.with(|t| *t.borrow_mut() = Some(tray));
+    let (show, play, next, quit) = (show.id().clone(), play.id().clone(), next.id().clone(), quit.id().clone());
+    let w = ui.as_weak();
+    let bring_back = move || {
+        if let Some(ui) = w.upgrade() {
+            use slint::winit_030::WinitWindowAccessor;
+            let _ = ui.show();
+            ui.window().set_minimized(false);
+            ui.window().with_winit_window(|win| win.focus_window());
+        }
+    };
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
+        while let Ok(ev) = MenuEvent::receiver().try_recv() {
+            if ev.id == show {
+                bring_back();
+            } else if ev.id == play {
+                with(App::toggle_play);
+            } else if ev.id == next {
+                with(|a| a.next(true));
+            } else if ev.id == quit {
+                close_now();
+            }
+        }
+        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                bring_back();
+            }
+        }
+    });
+    std::mem::forget(timer);
+}
+
+/// The tray icon's tooltip: the song playing (Windows; nothing elsewhere).
+fn tray_tooltip(text: &str) {
+    #[cfg(windows)]
+    TRAY.with(|t| {
+        if let Some(t) = t.borrow().as_ref() {
+            // Windows cuts tooltips at 127 characters
+            let s: String = text.chars().take(120).collect();
+            let _ = t.set_tooltip(Some(s));
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = text;
 }
 
 /// Pulse's own title bar (the window has no system frame): dragging the top bar moves the window,
@@ -2267,6 +2363,8 @@ impl App {
 
     fn show_now(&mut self, t: &Value) {
         self.ui.set_has_track(true);
+        let (title, artist) = (js::str_or_empty(t.get("title")), js::str_or_empty(t.get("artist")));
+        tray_tooltip(&if artist.is_empty() { format!("Pulse · {title}") } else { format!("Pulse · {title} – {artist}") });
         self.ui
             .set_now_title(js::str_or_empty(t.get("title")).into());
         self.ui

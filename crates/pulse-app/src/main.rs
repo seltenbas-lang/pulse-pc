@@ -12,5 +12,8 @@ fn main() {
     // Settings and the queue are saved by now. End the process here: the audio output, the network
     // runtime and downloads still running in the background would otherwise keep pulse.exe alive
     // after its window is closed.
+    if code == 0 {
+        pulse_app::end_process();
+    }
     std::process::exit(code);
 }
