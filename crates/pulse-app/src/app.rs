@@ -108,6 +108,7 @@ pub struct Platform {
 }
 
 impl Platform {
+    #[cfg(not(target_os = "android"))]
     pub fn desktop() -> Self {
         // Windows has no $HOME: the user folder is %USERPROFILE% (C:\Users\<name>)
         let home = std::env::var_os("HOME")
@@ -125,31 +126,24 @@ impl Platform {
         let data_dir = std::env::var_os("PULSE_DATA")
             .map(PathBuf::from)
             .unwrap_or(default_data);
-        let import = data_dir.join("import");
         Self {
             music_dirs: vec![home.join("Music")],
-            pick_backup: Box::new(move |done| {
-                // the newest file in <data>/import (or $PULSE_BACKUP)
-                let pick = std::env::var_os("PULSE_BACKUP")
-                    .map(PathBuf::from)
-                    .or_else(|| {
-                        let mut files: Vec<_> = std::fs::read_dir(&import)
-                            .ok()?
-                            .flatten()
-                            .filter(|e| e.path().is_file())
-                            .collect();
-                        files.sort_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
-                        files.last().map(|e| e.path())
-                    });
-                if let Some(bytes) = pick.and_then(|p| std::fs::read(p).ok()) {
-                    done(bytes);
-                }
+            // Windows' own Open dialog ($PULSE_BACKUP / $PULSE_BG_FILE skip it, for testing)
+            pick_backup: Box::new(|done| {
+                pick_file(
+                    "PULSE_BACKUP",
+                    "Choose a Pulse file",
+                    &[("Pulse files (backups, playlists)", &["json", "rfacc", "txt"])],
+                    done,
+                )
             }),
-            // desktop stand-in for the phone's picker: the file in $PULSE_BG_FILE
             pick_image: Box::new(|done| {
-                if let Some(bytes) = std::env::var_os("PULSE_BG_FILE").and_then(|p| std::fs::read(p).ok()) {
-                    done(bytes);
-                }
+                pick_file(
+                    "PULSE_BG_FILE",
+                    "Choose a background picture",
+                    &[("Pictures", &["jpg", "jpeg", "png", "webp", "gif"])],
+                    done,
+                )
             }),
             save_file: Box::new(move |name, bytes| {
                 let dir = home.join("Downloads");
@@ -165,6 +159,26 @@ impl Platform {
             data_dir,
         }
     }
+}
+
+/// Opens the system's file dialog on its own thread (the window keeps drawing) and hands over the
+/// chosen file's bytes. Cancelled: the "Choose a ..." hint goes away and nothing else happens.
+#[cfg(not(target_os = "android"))]
+fn pick_file(env: &'static str, title: &'static str, filters: &'static [(&'static str, &'static [&'static str])], done: OnPicked) {
+    std::thread::spawn(move || {
+        let path = std::env::var_os(env).map(PathBuf::from).or_else(|| {
+            let mut d = rfd::FileDialog::new().set_title(title);
+            for (name, exts) in filters {
+                d = d.add_filter(*name, exts);
+            }
+            d.add_filter("All files", &["*"]).pick_file()
+        });
+        match path.map(std::fs::read) {
+            Some(Ok(bytes)) => done(bytes),
+            Some(Err(e)) => later(move |a| a.toast(&format!("Couldn't open that file: {e}"))),
+            None => later(|a| a.ui.set_status(SharedString::new())),
+        }
+    });
 }
 
 /// Desktop testing of what only phones do: lines written to the file in $PULSE_CMD_FILE arrive as

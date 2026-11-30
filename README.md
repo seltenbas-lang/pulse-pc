@@ -21,9 +21,8 @@ Windows may show "Windows protected your PC" the first time because the app isn'
 Where things go: your music is read from your **Music** folder; settings, playlists and downloads are
 kept in `%APPDATA%\Pulse`; exported files land in **Downloads**.
 
-Not on PC yet: a file picker for **Restore a backup** (for now, put the backup file in
-`%APPDATA%\Pulse\import` and press Restore) and for background pictures, the keyboard's media keys,
-and self-updating.
+Restoring a backup, importing a playlist file and choosing a background picture open Windows' own
+file picker. Not on PC yet: the keyboard's media keys and self-updating.
 
 ## What's in it
 
