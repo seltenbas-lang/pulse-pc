@@ -310,7 +310,11 @@ impl App {
                 },
                 Self::info("Keyboard shortcuts", "Space play/pause, arrows seek and change the volume (with a keyboard attached)"),
                 Self::buttons("diagnostics", "Diagnostics", &self.ui.get_diagnostics(), &["Save diagnostics"]),
-                Self::info("Logs", "Errors go to the Android log (tag \"pulse\"): adb logcat -s pulse"),
+                if cfg!(target_os = "android") {
+                    Self::info("Logs", "Errors go to the Android log (tag \"pulse\"): adb logcat -s pulse")
+                } else {
+                    Self::info("Logs", &format!("Errors are written to {}", self.platform.data_dir.join("pulse-log.txt").display()))
+                },
                 Self::info("Legal", "Pulse is a player: it doesn't host, upload or sell music. Use it for private listening. Not affiliated with YouTube, Google, SoundCloud or Spotify. MIT license; a Rust version of Pulse by rootscripts. Made with Slint (slint.dev)."),
             ])],
             _ => Vec::new(),
