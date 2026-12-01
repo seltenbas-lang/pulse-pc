@@ -378,12 +378,6 @@ component Progress inherits Rectangle {
         }
         Rectangle { y: (root.height - 4px) / 2; height: 4px; border-radius: 2px; background: Theme.primary; opacity: 1 - root.amp / 3; }
     }
-    // a round end where the wave is cut off (the cut was a hard square edge that jumped up and down)
-    if root.wave-end > 2px: Rectangle {
-        width: 4.4px; height: 4.4px; border-radius: 2.2px; background: Theme.primary;
-        x: root.wave-end - 2.2px;
-        y: root.height / 2 - 2.2px + 1px * root.amp * sin(360deg * mod(root.wave-end / 1px + root.shift, 32) / 32);
-    }
     if Prefs.knob: Rectangle {
         x: root.kx; width: 4px; height: 20px; border-radius: 2px; background: Theme.primary;
     }
