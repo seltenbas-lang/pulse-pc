@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The Application ID of the "Pulse" app on discord.com/developers. Its name is what Discord shows
 /// after "Listening to".
-pub const APP_ID: &str = "";
-const ICON: &str = "https://raw.githubusercontent.com/seltenbas-lang/pulse-pc/main/crates/pulse-app/icons/pulse.png";
+pub const APP_ID: &str = "1577227522951614514";
+const ICON: &str = "https://raw.githubusercontent.com/seltenbas-lang/pulse-pc/418abcdb03f74c221217ef28c97f06037ecd38eb/crates/pulse-app/icons/pulse.png";
 
 #[derive(Clone, PartialEq, Default)]
 pub struct Song {
