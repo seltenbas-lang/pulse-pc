@@ -13,8 +13,8 @@ original's phone version while using far less battery.
 This is **Pulse for PC**: the same Rust code as the [Pulse phone app](https://github.com/seltenbas-lang/pulse),
 built for Windows 10/11 (64-bit).
 
-Open the [Actions tab](../../actions/workflows/windows.yml), click the newest green **Windows build**
-run, and download **pulse-<version>-windows** under Artifacts. Unzip it and double-click `pulse.exe`.
+Download **Pulse-<version>-windows.zip** from the [latest release](../../releases) (newest at the
+top; "Pre-release" ones are betas with the newest fixes). Unzip it and double-click `pulse.exe`.
 Windows may show "Windows protected your PC" the first time because the app isn't signed: click
 **More info → Run anyway**.
 
@@ -76,12 +76,11 @@ Versions: `./bump-version.sh` moves the version on for each release (2.0.1 … 2
 lives in `Cargo.toml` only; the app's About page, Android's version name and code and the APK's name
 all come from there.
 
-Releasing: bump the version and commit, then on GitHub: Actions → Release → Run workflow. Bug fixes go
-out as pre-releases (betas, the default); phones with Settings → About → "Get beta versions" on get
-them. To make one the version everyone gets, edit the release and untick "Set as a pre-release". The Release workflow
-(`.github/workflows/release.yml`) builds the APK, signs it and publishes it as that GitHub release. It
-needs two repository secrets (Settings → Secrets and variables → Actions): `PULSE_KEYSTORE_BASE64`
-(the release keystore, base64-encoded) and `PULSE_KEYSTORE_PASSWORD`.
+Releasing Pulse for PC: bump the version and commit, then on GitHub: Actions → Release → Run workflow.
+It builds `pulse.exe` on Windows and publishes `Pulse-<version>-windows.zip` as release v<version>. Bug
+fixes go out as pre-releases (betas, the default); to make one the version everyone gets, edit the
+release and untick "Set as a pre-release". (The phone app is released from the
+[Pulse repository](https://github.com/seltenbas-lang/pulse).)
 
 On a computer (for development): `cargo run -p pulse-app --release` (Linux needs
 `libasound2-dev libfontconfig1-dev libxkbcommon-dev`).

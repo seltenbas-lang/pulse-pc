@@ -1,0 +1,62 @@
+name: Release
+
+# Builds Pulse for Windows and publishes it as GitHub release v<version> (the version in Cargo.toml),
+# with Pulse-<version>-windows.zip (pulse.exe, LICENSE, LEGAL.md) attached. Start it from the Actions
+# tab: Release -> Run workflow. Bug fixes go out as a pre-release (beta, the default); to make one the
+# version everyone gets, edit the release on GitHub and untick "Set as a pre-release".
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Pre-release (beta) - for bug fixes
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(./bump-version.sh --show)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" > /dev/null 2>&1; then
+            echo "::error::v$v is already released. Bump the version (./bump-version.sh), commit, and run this again."
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p pulse-app --bin pulse
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/pulse | Out-Null
+          Copy-Item target/release/pulse.exe, LICENSE, LEGAL.md dist/pulse/
+          Compress-Archive -Path dist/pulse/* -DestinationPath "dist/Pulse-${{ steps.v.outputs.version }}-windows.zip"
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          pre=""
+          title="Pulse for PC $v"
+          if [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse for PC $v (beta)"; fi
+          gh release create "v$v" "dist/Pulse-$v-windows.zip" --target "$GITHUB_SHA" $pre \
+            --title "$title" --generate-notes
