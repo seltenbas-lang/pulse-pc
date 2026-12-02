@@ -7,6 +7,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        description: Publish as a release (v<version> from Cargo.toml); untick to only build
+        type: boolean
+        default: true
       prerelease:
         description: Pre-release (beta) - for bug fixes
         type: boolean
@@ -30,7 +34,7 @@ jobs:
         run: |
           v="$(./bump-version.sh --show)"
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if gh release view "v$v" > /dev/null 2>&1; then
+          if [ "${{ inputs.publish }}" = true ] && gh release view "v$v" > /dev/null 2>&1; then
             echo "::error::v$v is already released. Bump the version (./bump-version.sh), commit, and run this again."
             exit 1
           fi
@@ -49,7 +53,13 @@ jobs:
           Copy-Item target/release/pulse.exe, LICENSE, LEGAL.md dist/pulse/
           Compress-Archive -Path dist/pulse/* -DestinationPath "dist/Pulse-${{ steps.v.outputs.version }}-windows.zip"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-${{ steps.v.outputs.version }}-windows
+          path: dist/Pulse-${{ steps.v.outputs.version }}-windows.zip
+
       - name: Publish the release
+        if: inputs.publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
