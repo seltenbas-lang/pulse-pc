@@ -25,6 +25,19 @@ Not on PC yet: a file picker for **Restore a backup** (for now, put the backup f
 `%APPDATA%\Pulse\import` and press Restore) and for background pictures, the keyboard's media keys,
 and self-updating.
 
+## Show on Discord
+
+Pulse for PC can show what you play as your Discord status ("Listening to Pulse", with title, artist,
+cover and the time bar), both songs played here and songs played on your phone:
+
+1. With Discord open on the PC: Pulse → **Settings → Integrations → Show on Discord**, switch it on.
+   The same group shows a 6-digit code for your phone ("New code" makes another).
+2. On the phone: **Settings → Integrations → Show on Discord**, switch it on and enter that code.
+
+Keep Pulse open on the PC (minimized is fine), with the phone on the same Wi-Fi. The first time,
+Windows may ask whether Pulse may use the network: allow it on private networks. When both play, the
+PC's song wins.
+
 ## What's in it
 
 [PARITY.md](PARITY.md) lists every setting and screen of the original and where each stands: ported,
