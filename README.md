@@ -13,18 +13,30 @@ original's phone version while using far less battery.
 This is **Pulse for PC**: the same Rust code as the [Pulse phone app](https://github.com/seltenbas-lang/pulse),
 built for Windows 10/11 (64-bit).
 
-Open the [Actions tab](../../actions/workflows/windows.yml), click the newest green **Windows build**
-run, and download **Pulse-Setup-<version>** under Artifacts. Unzip it and run `Pulse-Setup-<version>.exe`:
-it installs Pulse for you (no admin needed) and adds it to the Start menu, with a desktop shortcut if
-you tick it. Windows may show "Windows protected your PC" the first time because the installer isn't
-signed: click **More info → Run anyway**. Uninstall it from Settings → Apps like any other app.
-(**pulse-<version>-windows** is the same app without the installer.)
+Download **Pulse-Setup-<version>.exe** from the [latest release](../../releases) and run it: it
+installs Pulse for you (no admin needed) and adds it to the Start menu, with a desktop shortcut if you
+tick it. Windows may show "Windows protected your PC" the first time because the installer isn't
+signed: click **More info → Run anyway**. Uninstall it from Settings → Apps like any other app. From
+then on Pulse updates itself: Settings → About → Updates (also checked quietly once a day).
 
 Where things go: your music is read from your **Music** folder; settings, playlists and downloads are
 kept in `%APPDATA%\Pulse`; exported files land in **Downloads**.
 
 Restoring a backup, importing a playlist file and choosing a background picture open Windows' own
 file picker. Not on PC yet: the keyboard's media keys and self-updating.
+
+## Show on Discord
+
+Pulse for PC can show what you play as your Discord status ("Listening to Pulse", with title, artist,
+cover and the time bar), both songs played here and songs played on your phone:
+
+1. With Discord open on the PC: Pulse → **Settings → Integrations → Show on Discord**, switch it on.
+   The same group shows a 6-digit code for your phone ("New code" makes another).
+2. On the phone: **Settings → Integrations → Show on Discord**, switch it on and enter that code.
+
+Keep Pulse open on the PC (minimized is fine), with the phone on the same Wi-Fi. The first time,
+Windows may ask whether Pulse may use the network: allow it on private networks. When both play, the
+PC's song wins.
 
 ## What's in it
 
@@ -64,12 +76,12 @@ Versions: `./bump-version.sh` moves the version on for each release (2.0.1 … 2
 lives in `Cargo.toml` only; the app's About page, Android's version name and code and the APK's name
 all come from there.
 
-Releasing: bump the version and commit, then on GitHub: Actions → Release → Run workflow. Bug fixes go
-out as pre-releases (betas, the default); phones with Settings → About → "Get beta versions" on get
-them. To make one the version everyone gets, edit the release and untick "Set as a pre-release". The Release workflow
-(`.github/workflows/release.yml`) builds the APK, signs it and publishes it as that GitHub release. It
-needs two repository secrets (Settings → Secrets and variables → Actions): `PULSE_KEYSTORE_BASE64`
-(the release keystore, base64-encoded) and `PULSE_KEYSTORE_PASSWORD`.
+Releasing Pulse for PC: bump the version and commit, then on GitHub: Actions → Release → Run workflow.
+It builds `pulse.exe` and the installer on Windows and publishes `Pulse-Setup-<version>.exe` as release
+v<version>; Pulse on every PC finds it and updates itself. Bug
+fixes go out as pre-releases (betas, the default); to make one the version everyone gets, edit the
+release and untick "Set as a pre-release". (The phone app is released from the
+[Pulse repository](https://github.com/seltenbas-lang/pulse).)
 
 On a computer (for development): `cargo run -p pulse-app --release` (Linux needs
 `libasound2-dev libfontconfig1-dev libxkbcommon-dev`).

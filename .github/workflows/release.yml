@@ -1,0 +1,83 @@
+name: Release
+
+# Publishes an update for every PC: builds Pulse for Windows, makes the installer and publishes it as
+# release v<version> (the version in Cargo.toml) with Pulse-Setup-<version>.exe. Pulse on every PC
+# finds it (Settings -> About -> Updates, also checked once a day), downloads and installs it.
+# Start it from the Actions tab: Release -> Run workflow. Bug fixes go out as a pre-release (beta, the
+# default): PCs with Settings -> About -> "Get beta versions" on get it, others are asked first when
+# they press Check now. To make a beta the version everyone gets, edit the release on GitHub and
+# untick "Set as a pre-release". Unticking "Publish" only builds (the installer is then a run download).
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish as a release (v<version> from Cargo.toml), so Pulse updates itself on PCs
+        type: boolean
+        default: true
+      prerelease:
+        description: Pre-release (beta) - for bug fixes; PCs get it with "Get beta versions" on
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(./bump-version.sh --show)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.publish }}" = true ] && gh release view "v$v" > /dev/null 2>&1; then
+            echo "::error::Pulse for PC $v is already released. Raise the version (./bump-version.sh), push, and run this again."
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p pulse-app --bin pulse
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/pulse
+          cp target/release/pulse.exe dist/pulse/
+          cp LICENSE LEGAL.md dist/pulse/
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /DAppVersion=${{ steps.v.outputs.version }} /DSourceDir=..\dist\pulse installer\pulse.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-Setup-${{ steps.v.outputs.version }}
+          path: dist/Pulse-Setup-${{ steps.v.outputs.version }}.exe
+
+      - name: Publish the release
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          pre=""
+          title="Pulse for PC $v"
+          if [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse for PC $v (beta)"; fi
+          gh release create "v$v" "dist/Pulse-Setup-$v.exe" --target "$GITHUB_SHA" $pre --title "$title" \
+            --notes "Download **Pulse-Setup-$v.exe** and run it. Pulse already installed updates itself (Settings → About → Updates)."
