@@ -206,6 +206,94 @@ fn host_discord(host: HostRef) {
 }
 
 impl App {
+    /// The computer: while nothing plays here and the phone plays, the player (the bar and the now
+    /// playing pane) shows the phone's song, its cover and its time, marked "on your phone". Play
+    /// starts this computer's own song again, which then takes the player back. True while shown.
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn mirror_phone(&mut self, playing_here: bool) -> bool {
+        let phone = self.host.as_ref().and_then(|h| {
+            let h = h.lock().unwrap();
+            let fresh = h.phone_at.is_some_and(|t| t.elapsed() < PHONE_STALE);
+            h.phone
+                .as_ref()
+                .filter(|np| h.on && fresh && np.playing && !np.title.is_empty())
+                .map(|np| (np.clone(), h.phone_at.map_or(0.0, |t| t.elapsed().as_secs_f64())))
+        });
+        // a song starting here (still loading) keeps the player too
+        let Some((np, since)) = phone.filter(|_| !playing_here && !self.ui.get_busy()) else {
+            if self.mirror.take().is_some() {
+                self.end_mirror();
+            }
+            return false;
+        };
+        let pos = (np.position + since).min(if np.duration > 0.0 { np.duration } else { f64::MAX });
+        if self.mirror.as_ref().is_none_or(|m| m.0 != np.title) {
+            // a new song on the phone (or the first): the player switches to it
+            self.ui.set_has_track(true);
+            self.ui.set_now_title(np.title.clone().into());
+            let who = if np.artist.is_empty() { "On your phone".to_string() } else { format!("{} · on your phone", np.artist) };
+            self.ui.set_now_artist(who.into());
+            self.ui.set_now_favorite(false);
+            self.ui.set_busy(false);
+            self.ui.set_duration(np.duration as f32);
+            self.ui.set_duration_text(clock_text(np.duration).into());
+            self.ui.set_lyrics(ModelRc::new(VecModel::from(Vec::<LyricLine>::new())));
+            self.ui.set_lyric_index(-1);
+            let art = self.art(&np.cover);
+            self.ui.set_now_art(art);
+            self.mirror = Some((np.title.clone(), false));
+        }
+        // the cover arrives a moment later: show it (and its colours) once it's there
+        if let Some(m) = self.mirror.as_mut().filter(|m| !m.1)
+            && let Some((img, tint)) = self.arts.get(&np.cover).cloned()
+        {
+            m.1 = true;
+            self.ui.set_now_art(img);
+            self.ui.set_tint(Color::from_rgb_u8(tint.0, tint.1, tint.2));
+            self.ui.set_tint2(tint2_of(tint));
+            self.apply_theme();
+        }
+        if !self.background {
+            self.ui.set_position(pos as f32);
+            self.ui.set_position_text(clock_text(pos).into());
+        }
+        true
+    }
+
+    /// The phone stopped, or this computer plays again: the player shows this computer's song.
+    #[cfg(not(target_os = "android"))]
+    fn end_mirror(&mut self) {
+        match self.current.clone() {
+            Some(t) => {
+                self.show_now(&t);
+                let rows: Vec<LyricLine> = self
+                    .lyrics
+                    .iter()
+                    .map(|l| LyricLine { text: l.text.clone().into(), synced: l.time >= 0.0 })
+                    .collect();
+                self.ui.set_lyrics(ModelRc::new(VecModel::from(rows)));
+                self.lyric_index = -1;
+                let pos = self.p_position();
+                self.ui.set_position(pos as f32);
+                self.ui.set_position_text(clock_text(pos).into());
+                if self.loaded {
+                    let d = self.player.duration();
+                    if d > 0.0 {
+                        self.ui.set_duration(d as f32);
+                        self.ui.set_duration_text(clock_text(d).into());
+                    }
+                }
+            }
+            None => {
+                self.ui.set_has_track(false);
+                self.ui.set_position(0.0);
+                self.ui.set_position_text("0:00".into());
+                self.ui.set_duration(0.0);
+                self.ui.set_duration_text("0:00".into());
+            }
+        }
+    }
+
     /// Starts the computer's side (listening for the phone, talking to Discord); not on Android.
     #[cfg(not(target_os = "android"))]
     pub(super) fn start_discord_host(&mut self) {

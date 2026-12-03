@@ -369,6 +369,9 @@ struct App {
     /// Show on Discord, the computer's side (not on Android)
     #[cfg(not(target_os = "android"))]
     host: Option<discord::HostRef>,
+    /// the phone's song shown in the player while nothing plays here: (title, its cover is shown)
+    #[cfg(not(target_os = "android"))]
+    mirror: Option<(String, bool)>,
 }
 
 thread_local! {
@@ -640,6 +643,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
         link: discord::Link::default(),
         #[cfg(not(target_os = "android"))]
         host: None,
+        #[cfg(not(target_os = "android"))]
+        mirror: None,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
     ui.set_version(APP_VERSION.into());
@@ -2976,6 +2981,11 @@ impl App {
         }
         let playing = self.p_is_playing();
         self.ui.set_playing(playing);
+        // a computer: while nothing plays here, the player shows what the phone plays
+        #[cfg(not(target_os = "android"))]
+        if self.mirror_phone(playing) {
+            return;
+        }
         if !self.loaded {
             return;
         }
