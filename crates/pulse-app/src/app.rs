@@ -108,6 +108,9 @@ pub struct Platform {
     pub install_apk: Box<dyn Fn(&Path) -> String>,
     /// Tells the system's media controls (notification, lock screen) what is playing.
     pub media: Box<dyn Fn(&MediaInfo)>,
+    /// Shares a song's text and link: Android's share sheet; on a computer, the clipboard. What
+    /// the person is told afterwards ("" when the system's own screen says enough).
+    pub share: Box<dyn Fn(&str) -> String>,
     /// Commands from the system's media controls: play, pause, toggle, next, prev, seek:<s>.
     pub media_commands: Option<Receiver<String>>,
 }
@@ -172,6 +175,7 @@ impl Platform {
                 }
             }),
             media: Box::new(|_| {}),
+            share: Box::new(copy_to_clipboard),
             media_commands: debug_commands(),
             offload: debug_offload(),
             data_dir,
@@ -455,6 +459,33 @@ pub fn entry_track(e: &Entry, platform: &str) -> Value {
         t["artistId"] = json!(c);
     }
     t
+}
+
+/// "Share" on a computer: the text goes to the clipboard.
+#[cfg(not(target_os = "android"))]
+fn copy_to_clipboard(text: &str) -> String {
+    match arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())) {
+        Ok(()) => "Link copied: paste it anywhere".to_string(),
+        Err(e) => format!("Couldn't copy the link: {e}"),
+    }
+}
+
+#[cfg(target_os = "android")]
+fn copy_to_clipboard(_: &str) -> String {
+    String::new()
+}
+
+/// A song's link for sharing: YouTube Music songs open in YouTube Music, YouTube videos on YouTube,
+/// SoundCloud tracks on SoundCloud. None for a file on the device.
+fn share_link(t: &Value) -> Option<String> {
+    let url = js::str_or_empty(t.get("url"));
+    let id = js::str_or_empty(t.get("id"));
+    match js::str_or_empty(t.get("platform")).as_str() {
+        "ytmusic" if !id.is_empty() => Some(format!("https://music.youtube.com/watch?v={id}")),
+        "youtube" if !id.is_empty() => Some(format!("https://www.youtube.com/watch?v={id}")),
+        _ if url.starts_with("https://") || url.starts_with("http://") => Some(url),
+        _ => None,
+    }
 }
 
 /// YouTube Music's thumbnails come as =w60-h60: ask for a size the player can show.
@@ -2140,7 +2171,7 @@ impl App {
             return;
         };
         let removable = matches!(list, FAVS | HIST | QUEUE | PLAYLIST);
-        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into()];
+        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into(), "Share".into()];
         if removable {
             items.push(
                 match list {
@@ -2230,9 +2261,10 @@ impl App {
                     self.queue.push(track);
                     self.after_queue_change("Added to queue");
                 }
-                2 if removable => self.remove_from(list, index, &track),
-                i if i == 2 + usize::from(removable) => self.toggle_block_song(&track),
-                i if i == 3 + usize::from(removable) => {
+                2 => self.share_track(&track),
+                3 if removable => self.remove_from(list, index, &track),
+                i if i == 3 + usize::from(removable) => self.toggle_block_song(&track),
+                i if i == 4 + usize::from(removable) => {
                     self.toggle_block_artist(&js::str_or_empty(track.get("artist")))
                 }
                 _ => {}
@@ -2261,6 +2293,20 @@ impl App {
                 self.toast(&format!("Added to {name}"));
             }
             None => {}
+        }
+    }
+
+    /// "Share" in a song's menu: its title, artist and link (YouTube, YouTube Music or SoundCloud).
+    fn share_track(&mut self, track: &Value) {
+        let Some(link) = share_link(track) else {
+            self.toast("This song is a file on this device: it has no link to share");
+            return;
+        };
+        let (title, artist) = (js::str_or_empty(track.get("title")), js::str_or_empty(track.get("artist")));
+        let text = if artist.is_empty() { format!("{title}\n{link}") } else { format!("{title} – {artist}\n{link}") };
+        let said = (self.platform.share)(&text);
+        if !said.is_empty() {
+            self.toast(&said);
         }
     }
 
@@ -3374,6 +3420,18 @@ async fn fetch_thumb(net: &Net, url: &str, size: u32) -> Option<(u32, u32, Vec<u
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn share_links() {
+        let ytm = json!({ "id": "abc", "platform": "ytmusic", "url": "https://www.youtube.com/watch?v=abc" });
+        assert_eq!(share_link(&ytm).as_deref(), Some("https://music.youtube.com/watch?v=abc"));
+        let yt = json!({ "id": "xyz", "platform": "youtube" });
+        assert_eq!(share_link(&yt).as_deref(), Some("https://www.youtube.com/watch?v=xyz"));
+        let sc = json!({ "id": "https://soundcloud.com/a/b", "platform": "soundcloud", "url": "https://soundcloud.com/a/b" });
+        assert_eq!(share_link(&sc).as_deref(), Some("https://soundcloud.com/a/b"));
+        let file = json!({ "id": "/storage/emulated/0/Music/a.mp3", "platform": "local", "url": "/storage/emulated/0/Music/a.mp3" });
+        assert_eq!(share_link(&file), None);
+    }
     use super::*;
 
     #[test]
