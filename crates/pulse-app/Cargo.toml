@@ -31,7 +31,7 @@ rfd = "0.15"
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.21"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06", "renderer-femtovg"] }

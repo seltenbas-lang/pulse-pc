@@ -240,6 +240,40 @@ component Chip inherits Rectangle {
     t := Text { text: root.label; color: root.active || ta.has-hover ? Theme.text : Theme.muted; font-size: (12.35px) * Theme.fk; font-weight: root.active ? 700 : 500; }
 }
 
+// A text that is a link (the player bar's title and artist): underlined on hover and when focused
+// with the keyboard, Enter or Space opens it, right-click asks for the song's menu. Only the text
+// itself is clickable, not the empty space after it.
+component LinkText inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.text;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 400;
+    in property <bool> enabled: true;
+    callback clicked();
+    callback context();
+    height: t.preferred-height;
+    property <length> text-w: min(t.preferred-width, root.width);
+    property <bool> lit: root.enabled && (ta.has-hover || fs.has-focus);
+    t := Text { width: 100%; text: root.text; color: root.lit ? Theme.text : root.tint; font-size: root.font-size; font-weight: root.font-weight; overflow: elide; }
+    if root.lit: Rectangle { x: 0; y: t.preferred-height - 2px; width: root.text-w; height: 1px; background: t.color; }
+    if fs.has-focus: Rectangle { x: -4px; y: -2px; width: root.text-w + 8px; height: root.height + 4px; border-radius: 4px; border-width: 1px; border-color: Theme.ov.with-alpha(0.55); }
+    // keyboard first, the pointer on top (a click opens the link, Tab + Enter does too)
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        x: 0; width: root.text-w;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.context(); } }
+    }
+}
+
 component Art inherits Rectangle {
     in property <image> source;
     in property <string> placeholder: Icons.music;
@@ -928,6 +962,18 @@ export component AppWindow inherits Window {
     callback win-min();
     callback win-max();
     callback win-close();
+    // the song page (7) and the artist page (8): see views.rs
+    in property <[TrackRow]> view;
+    in property <string> view-title;
+    in property <string> view-artist;
+    in property <string> view-sub;
+    in property <image> view-art;
+    in property <[TrackRow]> artist-rows;
+    in property <string> artist-name;
+    in property <string> artist-sub;
+    callback open-song-page();
+    callback open-artist-page(string);
+    callback search-artist();
     background: Theme.bg-solid;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -1556,6 +1602,63 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // the song page: its cover, title, artist (a link) and the list it plays from, the
+            // song itself highlighted
+            if root.page == 7: VerticalLayout {
+                padding-left: 16px; padding-right: 16px; padding-top: 6px; spacing: 12px;
+                HorizontalLayout {
+                    spacing: 18px; height: 148px;
+                    Art { width: 148px; height: 148px; source: root.view-art; placeholder: Icons.music; border-radius: 10px; icon-size: 40px; }
+                    VerticalLayout {
+                        alignment: end; spacing: 6px; horizontal-stretch: 1;
+                        Text { text: "Song"; color: Theme.muted; font-size: (12.35px) * Theme.fk; }
+                        Text { text: root.view-title; color: Theme.text; font-size: (28px) * Theme.fk; font-weight: 700; overflow: elide; }
+                        LinkText {
+                            text: root.view-artist; tint: Theme.muted; font-size: (14.25px) * Theme.fk; font-weight: 600;
+                            enabled: root.view-artist != "";
+                            clicked => { root.open-artist-page(root.view-artist); }
+                        }
+                        Text { text: root.view-sub; color: Theme.faint; font-size: (12.35px) * Theme.fk; overflow: elide; }
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for row[i] in root.view: TrackRowItem {
+                        item: row;
+                        clicked => { root.play(7, i); }
+                        fav => { root.fav(7, i); }
+                        add => { root.add(7, i); }
+                        more => { root.more(7, i); }
+                    }
+                }
+            }
+
+            // the artist page: their songs already in Pulse, and a search for more
+            if root.page == 8: VerticalLayout {
+                padding-left: 16px; padding-right: 16px; padding-top: 6px; spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: end; spacing: 6px; horizontal-stretch: 1;
+                        Text { text: "Artist"; color: Theme.muted; font-size: (12.35px) * Theme.fk; }
+                        Text { text: root.artist-name; color: Theme.text; font-size: (28px) * Theme.fk; font-weight: 700; overflow: elide; }
+                        Text { text: root.artist-sub; color: Theme.faint; font-size: (12.35px) * Theme.fk; }
+                    }
+                    Pill { y: 24px; label: "Search for more"; clicked => { root.search-artist(); } }
+                }
+                if root.artist-rows.length == 0: Empty { message: "None of their songs are in your library yet."; }
+                ListView {
+                    vertical-stretch: 1;
+                    for row[i] in root.artist-rows: TrackRowItem {
+                        item: row;
+                        clicked => { root.play(9, i); }
+                        fav => { root.fav(9, i); }
+                        add => { root.add(9, i); }
+                        more => { root.more(9, i); }
+                    }
+                }
+            }
+
             // search results
             if root.page == 6: VerticalLayout {
                 padding-left: 16px; padding-right: 16px; padding-top: 6px; spacing: 8px;
@@ -2034,10 +2137,22 @@ export component AppWindow inherits Window {
                 Art { width: 60px; height: 60px; source: root.now-art; placeholder: Icons.play-circle; placeholder-fill: Icons.play-circle-fill; border-radius: 8px; icon-size: 26px; }
                 TouchArea { clicked => { root.side-open = true; root.side-tab = 0; } }
             }
+            // title and artist are links (as in Spotify): the song's page and the artist's page;
+            // right-click for the song's menu
             VerticalLayout {
                 alignment: center; spacing: 4px; horizontal-stretch: 1;
-                Text { text: root.has-track ? root.now-title : "No track playing"; color: Theme.text; font-size: (15.2px) * Theme.fk; font-weight: 600; overflow: elide; }
-                Text { text: root.has-track ? root.now-artist : "Select a track to listen"; color: Theme.muted; font-size: (12.35px) * Theme.fk; overflow: elide; }
+                LinkText {
+                    text: root.has-track ? root.now-title : "No track playing"; font-size: (15.2px) * Theme.fk; font-weight: 600;
+                    enabled: root.has-track;
+                    clicked => { root.open-song-page(); }
+                    context => { root.more(8, 0); }
+                }
+                LinkText {
+                    text: root.has-track ? root.now-artist : "Select a track to listen"; tint: Theme.muted; font-size: (12.35px) * Theme.fk;
+                    enabled: root.has-track && root.now-artist != "";
+                    clicked => { root.open-artist-page(root.now-artist); }
+                    context => { root.more(8, 0); }
+                }
             }
             if root.has-track: LikeButton { y: (root.bar-h - 40px) / 2; on: root.now-favorite; clicked => { root.toggle-favorite(); } }
         }
@@ -2327,11 +2442,22 @@ export component AppWindow inherits Window {
 
     // ---------- fullscreen karaoke (#tv-karaoke): the lyrics alone, big ----------
     if root.karaoke: Rectangle {
+        // the window buttons' strip (34px) stays clear on a PC; the phone layout has its own bar
+        property <length> chrome: Screen.wide ? 34px : root.top-inset;
         background: Theme.bg-solid;
         Rectangle { background: @linear-gradient(180deg, root.tint.with-alpha(0.38) 0%, root.tint2.with-alpha(0.16) 50%, transparent 85%); }
         TouchArea { }
+        // this overlay covers the top bar that moves the window: its own header (the strip and the
+        // song's title, not the close button or the lyrics) moves it instead
+        Rectangle {
+            y: 0; height: parent.chrome + 12px + 44px;
+            TouchArea {
+                moved => { if (self.pressed) { root.win-drag(); } }
+                double-clicked => { root.win-max(); }
+            }
+        }
         VerticalLayout {
-            padding-top: root.top-inset + 12px; padding-left: 24px; padding-right: 16px; padding-bottom: root.bottom-inset + 16px;
+            padding-top: parent.chrome + 12px; padding-left: 24px; padding-right: 16px; padding-bottom: root.bottom-inset + 16px;
             spacing: 8px;
             HorizontalLayout {
                 height: 44px; spacing: 10px;

@@ -29,6 +29,7 @@ use crate::{
 mod discord;
 mod eq;
 mod spotify_import;
+mod views;
 #[cfg(not(target_os = "android"))]
 mod discord_ipc;
 mod lyrics_tools;
@@ -309,6 +310,10 @@ struct App {
     fav_filter: String,
     local: Vec<Value>,
     local_view: Vec<Value>,
+    /// the song page's or the artist page's songs (views.rs), and whether they are the queue
+    view: Vec<Value>,
+    view_is_queue: bool,
+    artist_view: Vec<Value>,
     local_filter: String,
     on_repeat: Vec<Value>,
     recents: Vec<Value>,
@@ -630,6 +635,9 @@ pub fn run(platform: Platform) -> Result<(), String> {
         fav_filter: String::new(),
         local: Vec::new(),
         local_view: Vec::new(),
+        view: Vec::new(),
+        view_is_queue: false,
+        artist_view: Vec::new(),
         local_filter: String::new(),
         on_repeat: Vec::new(),
         recents: Vec::new(),
@@ -841,6 +849,10 @@ fn wire_title_bar(ui: &AppWindow) {
     ui.on_win_drag(move || {
         if let Some(ui) = w.upgrade() {
             ui.window().with_winit_window(|win| {
+                #[cfg(windows)]
+                if restore_under_cursor(win) {
+                    ui.set_is_max(false);
+                }
                 let _ = win.drag_window();
             });
         }
@@ -878,6 +890,33 @@ fn wire_title_bar(ui: &AppWindow) {
         }
     });
     ui.on_win_close(close_now);
+}
+
+/// Windows: dragging a maximized window. With a system frame Windows restores it and lets it follow
+/// the cursor; Pulse's frameless window stays maximized and doesn't move. So restore it first and
+/// put it back under the cursor at the same spot of the bar (as far along its width, as far down),
+/// then the drag carries on as usual. True when it was maximized.
+#[cfg(windows)]
+fn restore_under_cursor(win: &slint::winit_030::winit::window::Window) -> bool {
+    use slint::winit_030::winit::dpi::PhysicalPosition;
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    if !win.is_maximized() {
+        return false;
+    }
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: GetCursorPos only writes the POINT it is given
+    if unsafe { GetCursorPos(&mut p) } == 0 {
+        win.set_maximized(false);
+        return true;
+    }
+    let (left, top) = win.outer_position().map_or((0, 0), |o| (o.x, o.y));
+    let along = f64::from(p.x - left) / f64::from(win.outer_size().width.max(1));
+    let down = (p.y - top).clamp(0, 60);
+    win.set_maximized(false);
+    let width = f64::from(win.outer_size().width);
+    win.set_outer_position(PhysicalPosition::new(p.x - (along.clamp(0.0, 1.0) * width) as i32, p.y - down));
+    true
 }
 
 /// The event loop. On Android a renderer error (the window's surface lost while another app, such as
@@ -926,6 +965,16 @@ fn wire(ui: &AppWindow) {
     });
     ui.on_more(|list, i| {
         with(|a| a.open_song_menu(list, i as usize));
+    });
+    // the player bar's title and artist (views.rs)
+    ui.on_open_song_page(|| {
+        with(App::open_song_page);
+    });
+    ui.on_open_artist_page(|name| {
+        with(|a| a.open_artist_page(&name));
+    });
+    ui.on_search_artist(|| {
+        with(App::search_artist);
     });
     ui.on_fav(|list, i| {
         with(|a| {
@@ -1809,6 +1858,9 @@ impl App {
                 .and_then(|i| self.store.list(PLAYLISTS).get(i).cloned())
                 .map(|p| js::list(p.get("tracks")).to_vec())
                 .unwrap_or_default(),
+            views::VIEW => self.view.clone(),
+            views::ARTIST_VIEW => self.artist_view.clone(),
+            views::NOW => self.current.clone().into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -1986,6 +2038,7 @@ impl App {
             let rows = self.rows(js::list(p.get("tracks")));
             self.ui.set_playlist(rows);
         }
+        self.refresh_view();
     }
 
     /// Rows after a cover arrived or the favourites changed.
@@ -2206,6 +2259,12 @@ impl App {
                 .into(),
             );
         }
+        if list == views::NOW {
+            items.push("Go to song".into());
+        }
+        if !artist.is_empty() {
+            items.push("Go to artist".into());
+        }
         self.ui.set_menu_title(
             format!(
                 "{} · {}",
@@ -2248,7 +2307,10 @@ impl App {
                 list,
                 index,
                 removable,
-            }) => match i {
+            }) => match self.ui.get_menu_items().row_data(i).unwrap_or_default().as_str() {
+                "Go to song" => self.open_song_page(),
+                "Go to artist" => self.open_artist_page(&js::str_or_empty(track.get("artist"))),
+                _ => match i {
                 0 => {
                     let at = self
                         .index
@@ -2268,6 +2330,7 @@ impl App {
                     self.toggle_block_artist(&js::str_or_empty(track.get("artist")))
                 }
                 _ => {}
+                },
             },
             Some(Menu::AddTo { track }) => {
                 let mut pls = self.store.list(PLAYLISTS);
@@ -2423,7 +2486,7 @@ impl App {
     // ---------- queue and playback ----------
 
     fn play_from(&mut self, list: i32, i: usize) {
-        if list == QUEUE {
+        if list == QUEUE || (list == views::VIEW && self.view_is_queue) {
             self.play_index(i);
             return;
         }
