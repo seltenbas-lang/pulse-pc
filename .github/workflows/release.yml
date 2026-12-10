@@ -3,11 +3,14 @@ name: Release
 # Publishes an update for every PC: builds Pulse for Windows, makes the installer and publishes it as
 # release v<version> (the version in Cargo.toml) with Pulse-Setup-<version>.exe. Pulse on every PC
 # finds it (Settings -> About -> Updates, also checked once a day), downloads and installs it.
-# Start it from the Actions tab: Release -> Run workflow. Bug fixes go out as a pre-release (beta, the
+# It runs by itself on every push to main that raises the version (a push without a new version does
+# nothing), and can be started from the Actions tab: Release -> Run workflow. Bug fixes go out as a pre-release (beta, the
 # default): PCs with Settings -> About -> "Get beta versions" on get it, others are asked first when
 # they press Check now. To make a beta the version everyone gets, edit the release on GitHub and
 # untick "Set as a pre-release". Unticking "Publish" only builds (the installer is then a run download).
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -22,25 +25,44 @@ on:
 permissions:
   contents: write
 
+# one release run at a time, so two quick pushes can't publish the same version twice
+concurrency: release
+
 jobs:
-  exe:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      go: ${{ steps.v.outputs.go }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Version
         id: v
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="$(./bump-version.sh --show)"
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if [ "${{ inputs.publish }}" = true ] && gh release view "v$v" > /dev/null 2>&1; then
-            echo "::error::Pulse for PC $v is already released. Raise the version (./bump-version.sh), push, and run this again."
-            exit 1
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] || [ "${{ inputs.publish }}" = true ]; then
+            if gh release view "v$v" > /dev/null 2>&1; then
+              if [ "$GITHUB_EVENT_NAME" = push ]; then
+                echo "Pulse for PC $v is already released; nothing to do for this push."
+                echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+              fi
+              echo "::error::Pulse for PC $v is already released. Raise the version (./bump-version.sh), push, and run this again."
+              exit 1
+            fi
           fi
+
+  exe:
+    needs: check
+    if: needs.check.outputs.go == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -61,23 +83,23 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          & $iscc /DAppVersion=${{ steps.v.outputs.version }} /DSourceDir=..\dist\pulse installer\pulse.iss
+          & $iscc /DAppVersion=${{ needs.check.outputs.version }} /DSourceDir=..\dist\pulse installer\pulse.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Pulse-Setup-${{ steps.v.outputs.version }}
-          path: dist/Pulse-Setup-${{ steps.v.outputs.version }}.exe
+          name: Pulse-Setup-${{ needs.check.outputs.version }}
+          path: dist/Pulse-Setup-${{ needs.check.outputs.version }}.exe
 
       - name: Publish the release
-        if: inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v="${{ steps.v.outputs.version }}"
+          v="${{ needs.check.outputs.version }}"
           pre=""
           title="Pulse for PC $v"
-          if [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse for PC $v (beta)"; fi
+          if [ "$GITHUB_EVENT_NAME" = push ] || [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse for PC $v (beta)"; fi
           gh release create "v$v" "dist/Pulse-Setup-$v.exe" --target "$GITHUB_SHA" $pre --title "$title" \
             --notes "Download **Pulse-Setup-$v.exe** and run it. Pulse already installed updates itself (Settings → About → Updates)."
