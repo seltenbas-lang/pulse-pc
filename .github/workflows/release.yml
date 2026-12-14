@@ -3,8 +3,8 @@ name: Release
 # Publishes an update for every PC: builds Pulse for Windows, makes the installer and publishes it as
 # release v<version> (the version in Cargo.toml) with Pulse-Setup-<version>.exe. Pulse on every PC
 # finds it (Settings -> About -> Updates, also checked once a day), downloads and installs it.
-# It runs by itself on every push to main that raises the version (a push without a new version does
-# nothing), and can be started from the Actions tab: Release -> Run workflow. Bug fixes go out as a pre-release (beta, the
+# It runs by itself on every push to main that raises the version, as a beta unless its commit message says [stable] (a push
+# without a new version does nothing), and can be started from the Actions tab: Release -> Run workflow. Bug fixes go out as a pre-release (beta, the
 # default): PCs with Settings -> About -> "Get beta versions" on get it, others are asked first when
 # they press Check now. To make a beta the version everyone gets, edit the release on GitHub and
 # untick "Set as a pre-release". Unticking "Publish" only builds (the installer is then a run download).
@@ -96,10 +96,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          # a push whose commit message says [stable] is a full release, not a beta
+          STABLE: ${{ contains(github.event.head_commit.message, '[stable]') }}
         run: |
           v="${{ needs.check.outputs.version }}"
           pre=""
           title="Pulse for PC $v"
-          if [ "$GITHUB_EVENT_NAME" = push ] || [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse for PC $v (beta)"; fi
+          if { [ "$GITHUB_EVENT_NAME" = push ] && [ "$STABLE" != true ]; } || [ "${{ inputs.prerelease }}" = true ]; then pre="--prerelease"; title="Pulse for PC $v (beta)"; fi
           gh release create "v$v" "dist/Pulse-Setup-$v.exe" --target "$GITHUB_SHA" $pre --title "$title" \
             --notes "Download **Pulse-Setup-$v.exe** and run it. Pulse already installed updates itself (Settings → About → Updates)."

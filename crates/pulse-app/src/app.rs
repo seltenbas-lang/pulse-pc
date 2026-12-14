@@ -30,6 +30,7 @@ mod discord;
 mod eq;
 mod spotify_import;
 mod views;
+mod playlist_edit;
 #[cfg(not(target_os = "android"))]
 mod discord_ipc;
 mod lyrics_tools;
@@ -39,6 +40,9 @@ mod settings;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const HISTORY_CAP: usize = 100;
+/// listening time per day: {day number since 1970: seconds}
+const LISTENED: &str = "pulse_listened";
+mod listening;
 const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "flac", "ogg", "wav", "mp4"];
 /// track-audio.js BUILTIN_PRESETS: (speed, speedPitch, pitch).
 const SPEED_PRESETS: [(f64, f64, f64); 6] = [
@@ -149,7 +153,7 @@ impl Platform {
             pick_image: Box::new(|done| {
                 pick_file(
                     "PULSE_BG_FILE",
-                    "Choose a background picture",
+                    "Choose a picture",
                     &[("Pictures", &["jpg", "jpeg", "png", "webp", "gif"])],
                     done,
                 )
@@ -288,6 +292,8 @@ enum Menu {
     },
     /// "+": add to one of the playlists, or a new one.
     AddTo { track: Value },
+    /// a playlist page's "…": rename, cover, delete.
+    Playlist { id: String },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -318,6 +324,10 @@ struct App {
     on_repeat: Vec<Value>,
     recents: Vec<Value>,
     playlist: Option<usize>,
+    /// listening time: the last tick, seconds played not yet saved to pulse_listened, and whose
+    listen: (Instant, f64, String),
+    /// Pulse Wrapped's top songs
+    wrapped: Vec<Value>,
     queue: Vec<Value>,
     index: Option<usize>,
     current: Option<Value>,
@@ -652,6 +662,8 @@ pub fn run(platform: Platform) -> Result<(), String> {
         pending_art: HashSet::new(),
         repeat: Repeat::Off,
         shuffle: false,
+        listen: (Instant::now(), 0.0, String::new()),
+        wrapped: Vec::new(),
         seed: now_ms() as u64 | 1,
         last_media: MediaInfo::default(),
         loaded: false,
@@ -1189,6 +1201,15 @@ fn wire(ui: &AppWindow) {
     });
     ui.on_add_profile(|| {
         with(|a| a.start_profile_form(None));
+    });
+    ui.on_playlist_play(|shuffle| {
+        with(|a| a.playlist_play(shuffle));
+    });
+    ui.on_playlist_menu(|| {
+        with(App::open_playlist_menu);
+    });
+    ui.on_playlist_rename(|| {
+        with(App::ask_rename_playlist_open);
     });
     ui.on_ask_answer(|yes| {
         with(|a| a.answered(yes));
@@ -1870,6 +1891,7 @@ impl App {
             views::VIEW => self.view.clone(),
             views::ARTIST_VIEW => self.artist_view.clone(),
             views::NOW => self.current.clone().into_iter().collect(),
+            listening::WRAPPED => self.wrapped.clone(),
             _ => Vec::new(),
         }
     }
@@ -1970,10 +1992,14 @@ impl App {
             .collect();
         let rows = self.rows(&self.on_repeat.clone());
         self.ui.set_on_repeat(rows);
+        self.refresh_listening(window);
         self.ui.set_favorites_count(favs as i32);
     }
 
     fn playlist_art(&mut self, p: &Value) -> Image {
+        if let Some(own) = playlist_edit::own_cover(p) {
+            return self.art(&own);
+        }
         let url = js::list(p.get("tracks"))
             .iter()
             .map(|t| js::str_or_empty(t.get("thumbnail")))
@@ -2044,6 +2070,7 @@ impl App {
                 .unwrap_or(Value::Null);
             self.ui
                 .set_playlist_name(js::str_or_empty(p.get("name")).into());
+            self.refresh_playlist_header(&p);
             let rows = self.rows(js::list(p.get("tracks")));
             self.ui.set_playlist(rows);
         }
@@ -2363,6 +2390,10 @@ impl App {
                 self.persist();
                 self.refresh_all();
                 self.toast(&format!("Added to {name}"));
+            }
+            Some(Menu::Playlist { id }) => {
+                let label = self.ui.get_menu_items().row_data(i).unwrap_or_default();
+                self.playlist_menu_action(id, &label);
             }
             None => {}
         }
@@ -3053,6 +3084,7 @@ impl App {
 
     fn tick(&mut self) {
         self.schedule_tick();
+        self.count_listening();
         if let Some((done, g)) = &self.current_growing
             && g.done.load(std::sync::atomic::Ordering::Acquire)
         {
@@ -3477,7 +3509,11 @@ fn prune_cache(dir: &Path, limit: u64, keep: &Path) {
 }
 
 async fn fetch_thumb(net: &Net, url: &str, size: u32) -> Option<(u32, u32, Vec<u8>)> {
-    let bytes = net.client.get(url).send().await.ok()?.bytes().await.ok()?;
+    // file:// is a picture of your own (a playlist cover)
+    let bytes = match url.strip_prefix("file://") {
+        Some(path) => tokio::fs::read(path).await.ok()?,
+        None => net.client.get(url).send().await.ok()?.bytes().await.ok()?.to_vec(),
+    };
     tokio::task::spawn_blocking(move || {
         let img = image::load_from_memory(&bytes)
             .ok()?
