@@ -27,6 +27,7 @@ pub(super) enum Ask {
     InstallBeta(String, String, u64),
     /// a playlist's new name (typed into the box), by playlist id
     RenamePlaylist(String),
+    DescribePlaylist(String),
     DeletePlaylist(String),
 }
 
@@ -244,8 +245,12 @@ impl App {
                 let name = self.ui.get_ask_input();
                 self.rename_playlist(&id, &name);
             }
+            Some(Ask::DescribePlaylist(id)) if yes => {
+                let text = self.ui.get_ask_input();
+                self.describe_playlist(&id, &text);
+            }
             Some(Ask::DeletePlaylist(id)) if yes => self.delete_playlist(&id),
-            Some(Ask::RenamePlaylist(_) | Ask::DeletePlaylist(_)) | None => {}
+            Some(Ask::RenamePlaylist(_) | Ask::DescribePlaylist(_) | Ask::DeletePlaylist(_)) | None => {}
         }
     }
 
