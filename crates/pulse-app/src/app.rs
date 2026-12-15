@@ -872,6 +872,16 @@ fn tray_tooltip(text: &str) {
 fn wire_title_bar(ui: &AppWindow) {
     use slint::winit_030::WinitWindowAccessor;
     use slint::winit_030::winit::window::ResizeDirection;
+    // once the window exists (the event loop has started)
+    #[cfg(windows)]
+    {
+        let w = ui.as_weak();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            if let Some(ui) = w.upgrade() {
+                ui.window().with_winit_window(round_corners);
+            }
+        });
+    }
     let w = ui.as_weak();
     ui.on_win_drag(move || {
         if let Some(ui) = w.upgrade() {
@@ -923,6 +933,26 @@ fn wire_title_bar(ui: &AppWindow) {
 /// the cursor; Pulse's frameless window stays maximized and doesn't move. So restore it first and
 /// put it back under the cursor at the same spot of the bar (as far along its width, as far down),
 /// then the drag carries on as usual. True when it was maximized.
+/// Windows 11's rounded corners: a window without Windows' own frame (Pulse draws its title bar)
+/// gets square ones unless it asks. Windows 10 has none and ignores this; maximized stays square.
+#[cfg(windows)]
+fn round_corners(win: &slint::winit_030::winit::window::Window) {
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+    let Ok(handle) = win.window_handle() else { return };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
+    let pref = DWMWCP_ROUND;
+    // SAFETY: a live window handle, and a pointer to an i32 of the size given
+    unsafe {
+        DwmSetWindowAttribute(
+            h.hwnd.get() as _,
+            DWMWA_WINDOW_CORNER_PREFERENCE as _,
+            (&raw const pref).cast(),
+            std::mem::size_of_val(&pref) as u32,
+        );
+    }
+}
+
 #[cfg(windows)]
 fn restore_under_cursor(win: &slint::winit_030::winit::window::Window) -> bool {
     use slint::winit_030::winit::dpi::PhysicalPosition;
