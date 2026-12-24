@@ -1278,7 +1278,7 @@ export component AppWindow inherits Window {
     // ---------- pages (on a PC: the middle panel) ----------
     Rectangle {
         x: Screen.wide ? root.lib-w + 16px : 0px;
-        width: Screen.wide ? root.width - self.x - (root.side-open ? root.side-w + 16px : 8px) : root.width;
+        width: Screen.wide ? root.mid-w : root.width;
         y: Screen.wide ? 64px : root.top-inset;
         height: Screen.wide ? root.height - 64px - root.bar-h - 8px : root.height - root.top-inset - root.bottom-inset - 56px;
         border-radius: Screen.wide ? 12px : 0px;
@@ -2097,12 +2097,28 @@ export component AppWindow inherits Window {
 
     // ==================== the desktop layout (Screen.wide: a PC window) ====================
     // top bar · library on the left · the page in the middle · now playing on the right · player bar
-    property <length> lib-w: clamp(root.width * 0.22, 240px, 340px);
+    property <length> lib-w: clamp(root.width * 0.22, 220px, 340px);
     property <length> side-w: clamp(root.width * 0.24, 280px, 380px);
+    // the now-playing panel sits beside the page from 1180px; narrower, it floats over the page when
+    // opened (side-peek) instead of squeezing it
+    property <bool> side-docked: root.width >= 1180px;
+    in-out property <bool> side-peek: false;
+    property <bool> side-shown: root.side-docked ? root.side-open : root.side-peek;
+    property <bool> top-show-src: !Prefs.hide-engine && root.width >= 1040px;
+    property <length> top-search-w: clamp(root.width - 2 * 290px - 52px - (root.top-show-src ? 132px : 0px), 180px, 460px);
+    property <length> mid-w: root.width - root.lib-w - 16px - (root.side-open && root.side-docked ? root.side-w + 16px : 8px);
+    function side-show(tab: int, toggle: bool) {
+        if (root.side-docked) {
+            if (toggle && root.side-open && root.side-tab == tab) { root.side-open = false; } else { root.side-open = true; root.side-tab = tab; }
+        } else {
+            if (toggle && root.side-peek && root.side-tab == tab) { root.side-peek = false; } else { root.side-peek = true; root.side-tab = tab; }
+        }
+    }
+    function side-close() { if (root.side-docked) { root.side-open = false; } else { root.side-peek = false; } }
     property <length> bar-h: 88px;
     property <length> panel-h: root.height - 64px - root.bar-h - 8px;
     property <length> sheet-w: Screen.wide ? min(520px, root.width - 16px) : root.width - 16px;
-    property <int> tile-cols: Screen.wide ? 3 : 2;
+    property <int> tile-cols: Screen.wide && root.mid-w >= 860px ? 3 : 2;
     property <length> card: Screen.wide ? 180px : 132px;
     in-out property <bool> side-open: true;
     in-out property <int> side-tab: 0; // 0 now playing, 1 up next
@@ -2130,6 +2146,38 @@ export component AppWindow inherits Window {
             moved => { if (self.pressed) { root.win-drag(); } }
             double-clicked => { root.win-max(); }
         }
+        // home, search and the sources: centred on the window whatever is left and right of them;
+        // the search narrows with the window and the sources go below 1040px
+        HorizontalLayout {
+            width: self.preferred-width; x: (root.width - self.width) / 2; height: 64px;
+            spacing: 8px;
+            Rectangle {
+                width: 44px; height: 44px; y: 10px; border-radius: 22px;
+                background: hta.pressed ? Theme.chip : hta.has-hover ? Theme.thumb : Theme.bar;
+                animate background { duration: (120ms) * Prefs.motion; }
+                hta := TouchArea { mouse-cursor: pointer; clicked => { root.nav(0); } }
+                Icon { stroke-path: Icons.discover; fill-path: Icons.discover-fill; tint: root.page == 0 ? Theme.text : Theme.muted; width: 22px; height: 22px; }
+            }
+            SearchField {
+                min-width: root.top-search-w; max-width: root.top-search-w; height: 44px; y: 10px;
+                placeholder: "Search songs, artists..."; font-size: (14.25px) * Theme.fk;
+                text <=> root.query;
+                accepted(t) => { root.search(t); }
+            }
+            if root.top-show-src: Rectangle {
+                width: 3 * 36px + 2 * 4px + 8px; height: 44px; y: 10px; border-radius: 22px; background: Theme.field;
+                HorizontalLayout {
+                    padding-left: 4px; padding-right: 4px; spacing: 4px; alignment: center;
+                    for p[i] in [Icons.yt-fill, Icons.ytm-fill, Icons.sc-fill]: Rectangle {
+                        width: 36px; height: 36px; y: 4px; border-radius: 18px;
+                        background: root.source == i ? Theme.chip : stta.has-hover ? Theme.ov.with-alpha(0.06) : transparent;
+                        animate background { duration: (120ms) * Prefs.motion; }
+                        stta := TouchArea { mouse-cursor: pointer; clicked => { root.set-source(i); } }
+                        Icon { fill-path: p; tint: root.source == i ? Theme.text : Theme.muted; width: 16px; height: 16px; }
+                    }
+                }
+            }
+        }
         HorizontalLayout {
             padding-left: 16px; padding-right: 150px; spacing: 4px;
             Rectangle {
@@ -2147,33 +2195,6 @@ export component AppWindow inherits Window {
             Rectangle { width: 8px; }
             IconButton { y: 12px; stroke-path: Icons.chevron-left; tint: root.back-page >= 0 ? Theme.text : Theme.faint; clicked => { root.go-back(); } }
             IconButton { y: 12px; stroke-path: Icons.chevron-right; tint: root.fwd-page >= 0 ? Theme.text : Theme.faint; clicked => { root.go-forward(); } }
-            Rectangle { horizontal-stretch: 1; }
-            Rectangle {
-                width: 48px; height: 48px; y: 8px; border-radius: 24px;
-                background: hta.pressed ? Theme.chip : hta.has-hover ? Theme.thumb : Theme.bar;
-                hta := TouchArea { clicked => { root.nav(0); } }
-                Icon { stroke-path: Icons.discover; fill-path: Icons.discover-fill; tint: root.page == 0 ? Theme.text : Theme.muted; width: 22px; height: 22px; }
-            }
-            Rectangle { width: 4px; }
-            SearchField {
-                width: clamp(root.width * 0.34, 280px, 520px); height: 48px; y: 8px;
-                placeholder: "Search songs, artists..."; font-size: (15.2px) * Theme.fk;
-                text <=> root.query;
-                accepted(t) => { root.search(t); }
-            }
-            Rectangle { width: 4px; }
-            if !Prefs.hide-engine: Rectangle {
-                width: 3 * 36px + 2 * 4px + 8px; height: 48px; y: 8px; border-radius: 24px; background: Theme.field;
-                HorizontalLayout {
-                    padding-left: 4px; padding-right: 4px; spacing: 4px; alignment: center;
-                    for p[i] in [Icons.yt-fill, Icons.ytm-fill, Icons.sc-fill]: Rectangle {
-                        width: 36px; height: 36px; y: 6px; border-radius: 18px;
-                        background: root.source == i ? Theme.chip : transparent;
-                        TouchArea { clicked => { root.set-source(i); } }
-                        Icon { fill-path: p; tint: root.source == i ? Theme.text : Theme.muted; width: 16px; height: 16px; }
-                    }
-                }
-            }
             Rectangle { horizontal-stretch: 1; }
             IconButton { y: 12px; stroke-path: Icons.settings; tint: root.page == 4 ? Theme.text : Theme.muted; clicked => { root.nav(4); } }
             Rectangle { width: 6px; }
@@ -2220,11 +2241,16 @@ export component AppWindow inherits Window {
                 height: 40px; spacing: 10px; padding-left: 6px;
                 Icon { stroke-path: Icons.list; tint: Theme.muted; width: 20px; height: 20px; y: 10px; }
                 Text { text: "Your Library"; color: Theme.text; font-size: (15.2px) * Theme.fk; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                Pill { y: 4px; label: "Create"; stroke-path: Icons.plus; clicked => { root.new-playlist(); } }
+                if root.lib-w >= 270px: Pill { y: 4px; label: "Create"; stroke-path: Icons.plus; clicked => { root.new-playlist(); } }
+                if root.lib-w < 270px: IconButton { stroke-path: Icons.plus; tint: Theme.text; clicked => { root.new-playlist(); } }
             }
-            HorizontalLayout {
-                spacing: 6px; alignment: start;
-                for label[i] in ["All", "Playlists", "Collections"]: Chip { label: label; active: root.lib-filter == i; clicked => { root.lib-filter = i; } }
+            // scrolls sideways when the panel is too narrow for all three
+            Flickable {
+                height: 33px; content-width: libchips.preferred-width;
+                libchips := HorizontalLayout {
+                    spacing: 6px; alignment: start;
+                    for label[i] in ["All", "Playlists", "Collections"]: Chip { label: label; active: root.lib-filter == i; clicked => { root.lib-filter = i; } }
+                }
             }
             Flickable {
                 vertical-stretch: 1;
@@ -2269,9 +2295,12 @@ export component AppWindow inherits Window {
     }
 
     // ---------- now playing (right panel) ----------
-    if Screen.wide && root.side-open: npanel := Rectangle {
+    if Screen.wide && root.side-shown: npanel := Rectangle {
         x: root.width - root.side-w - 8px; y: 64px; width: root.side-w; height: root.panel-h;
         border-radius: 12px; background: Theme.bg; clip: true;
+        // floating over the page (a narrow window): lifted off it
+        drop-shadow-blur: root.side-docked ? 0px : 28px; drop-shadow-color: #000000a0;
+        border-width: root.side-docked ? 0px : 1px; border-color: Theme.ov.with-alpha(0.08);
         if Prefs.cover-bg && root.has-track: Rectangle {
             background: @linear-gradient(180deg, root.tint.with-alpha(min(1, 0.38 * Prefs.cover-k)) 0%, root.tint2.with-alpha(min(1, 0.16 * Prefs.cover-k)) 50%, transparent 82%);
         }
@@ -2283,7 +2312,7 @@ export component AppWindow inherits Window {
                 Chip { label: "Now playing"; active: root.side-tab == 0; clicked => { root.side-tab = 0; } }
                 Chip { label: "Up next"; active: root.side-tab == 1; clicked => { root.side-tab = 1; } }
                 Rectangle { horizontal-stretch: 1; }
-                IconButton { y: -4px; icon-size: 16px; stroke-path: Icons.close; tint: Theme.muted; clicked => { root.side-open = false; } }
+                IconButton { y: -4px; icon-size: 16px; stroke-path: Icons.close; tint: Theme.muted; clicked => { root.side-close(); } }
             }
             if root.side-tab == 0: Rectangle {
                 min-height: npanel.art; max-height: npanel.art;
@@ -2353,7 +2382,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 width: 60px;
                 Art { width: 60px; height: 60px; source: root.now-art; placeholder: Icons.play-circle; placeholder-fill: Icons.play-circle-fill; border-radius: 8px; icon-size: 26px; }
-                TouchArea { clicked => { root.side-open = true; root.side-tab = 0; } }
+                TouchArea { clicked => { root.side-show(0, false); } }
             }
             // title and artist are links (as in Spotify): the song's page and the artist's page;
             // right-click for the song's menu
@@ -2416,8 +2445,8 @@ export component AppWindow inherits Window {
             Rectangle {
                 width: 40px; height: 40px; y: (root.bar-h - 40px) / 2;
                 IconButton {
-                    stroke-path: Icons.list; tint: root.side-open && root.side-tab == 1 ? Theme.text : Theme.muted;
-                    clicked => { if (root.side-open && root.side-tab == 1) { root.side-open = false; } else { root.side-open = true; root.side-tab = 1; } }
+                    stroke-path: Icons.list; tint: root.side-shown && root.side-tab == 1 ? Theme.text : Theme.muted;
+                    clicked => { root.side-show(1, true); }
                 }
                 if root.queue.length > 0: Rectangle {
                     x: 24px; y: 2px; width: max(15px, dqb.preferred-width + 8px); height: 15px; border-radius: 7.5px; background: Theme.primary;
@@ -2425,8 +2454,8 @@ export component AppWindow inherits Window {
                 }
             }
             IconButton {
-                y: (root.bar-h - 40px) / 2; stroke-path: Icons.image; tint: root.side-open && root.side-tab == 0 ? Theme.text : Theme.muted;
-                clicked => { if (root.side-open && root.side-tab == 0) { root.side-open = false; } else { root.side-open = true; root.side-tab = 0; } }
+                y: (root.bar-h - 40px) / 2; stroke-path: Icons.image; tint: root.side-shown && root.side-tab == 0 ? Theme.text : Theme.muted;
+                clicked => { root.side-show(0, true); }
             }
             IconButton { y: (root.bar-h - 40px) / 2; stroke-path: Icons.sliders; clicked => { root.audio-open = true; } }
             // the speaker: choose where Pulse plays
