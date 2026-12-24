@@ -66,6 +66,8 @@ const HIST: i32 = 3;
 const QUEUE: i32 = 4;
 const REPEAT: i32 = 5;
 const PLAYLIST: i32 = 6;
+/// Home's recently played tiles (right-click on one)
+const RECENTS: i32 = 11;
 
 /// What the app plays now, for the system's media controls.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -289,7 +291,6 @@ enum Menu {
         track: Value,
         list: i32,
         index: usize,
-        removable: bool,
     },
     /// a playlist page's "…": rename, cover, delete.
     Playlist { id: String },
@@ -929,10 +930,6 @@ fn wire_title_bar(ui: &AppWindow) {
     ui.on_win_close(close_now);
 }
 
-/// Windows: dragging a maximized window. With a system frame Windows restores it and lets it follow
-/// the cursor; Pulse's frameless window stays maximized and doesn't move. So restore it first and
-/// put it back under the cursor at the same spot of the bar (as far along its width, as far down),
-/// then the drag carries on as usual. True when it was maximized.
 /// Windows 11's rounded corners: a window without Windows' own frame (Pulse draws its title bar)
 /// gets square ones unless it asks. Windows 10 has none and ignores this; maximized stays square.
 #[cfg(windows)]
@@ -953,6 +950,10 @@ fn round_corners(win: &slint::winit_030::winit::window::Window) {
     }
 }
 
+/// Windows: dragging a maximized window. With a system frame Windows restores it and lets it follow
+/// the cursor; Pulse's frameless window stays maximized and doesn't move. So restore it first and
+/// put it back under the cursor at the same spot of the bar (as far along its width, as far down),
+/// then the drag carries on as usual. True when it was maximized.
 #[cfg(windows)]
 fn restore_under_cursor(win: &slint::winit_030::winit::window::Window) -> bool {
     use slint::winit_030::winit::dpi::PhysicalPosition;
@@ -1255,6 +1256,20 @@ fn wire(ui: &AppWindow) {
     });
     ui.on_add_filter_edited(|| {
         with(App::refresh_add_rows);
+    });
+    ui.on_playlist_context(|i| {
+        with(|a| a.playlist_menu_at(i.max(0) as usize));
+    });
+    // a right-click on a Home tile: Liked songs has no menu, a song its song menu, a playlist its own
+    ui.on_tile_context(|i| {
+        with(|a| {
+            let (i, recents) = (i.max(0) as usize, a.recents.len());
+            if (1..=recents).contains(&i) {
+                a.open_song_menu(RECENTS, i - 1);
+            } else if i > recents {
+                a.playlist_menu_at(i - 1 - recents);
+            }
+        });
     });
     ui.on_playlist_play(|shuffle| {
         with(|a| a.playlist_play(shuffle));
@@ -1955,6 +1970,7 @@ impl App {
             views::ARTIST_VIEW => self.artist_view.clone(),
             views::NOW => self.current.clone().into_iter().collect(),
             listening::WRAPPED => self.wrapped.clone(),
+            RECENTS => self.recents.clone(),
             _ => Vec::new(),
         }
     }
@@ -2323,7 +2339,7 @@ impl App {
             return;
         };
         let removable = matches!(list, FAVS | HIST | QUEUE | PLAYLIST);
-        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into(), "Share".into()];
+        let mut items: Vec<SharedString> = vec!["Play next".into(), "Add to queue".into(), "Add to playlist".into(), "Share".into()];
         if removable {
             items.push(
                 match list {
@@ -2345,18 +2361,11 @@ impl App {
             .into(),
         );
         let artist = js::str_or_empty(track.get("artist"));
-        if !artist.is_empty() {
-            items.push(
-                if pulse_core::library_pages::is_artist_blocked(
-                    js::list(blocks.get("artists")),
-                    track.get("artist"),
-                ) {
-                    "Unblock artist"
-                } else {
-                    "Block artist"
-                }
-                .into(),
-            );
+        // no "Block artist" any more; an artist blocked before can still be let back in here
+        if !artist.is_empty()
+            && pulse_core::library_pages::is_artist_blocked(js::list(blocks.get("artists")), track.get("artist"))
+        {
+            items.push("Unblock artist".into());
         }
         if list == views::NOW {
             items.push("Go to song".into());
@@ -2377,7 +2386,6 @@ impl App {
             track,
             list,
             index: i,
-            removable,
         });
         self.ui.set_menu_open(true);
     }
@@ -2388,12 +2396,8 @@ impl App {
                 track,
                 list,
                 index,
-                removable,
             }) => match self.ui.get_menu_items().row_data(i).unwrap_or_default().as_str() {
-                "Go to song" => self.open_song_page(),
-                "Go to artist" => self.open_artist_page(&js::str_or_empty(track.get("artist"))),
-                _ => match i {
-                0 => {
+                "Play next" => {
                     let at = self
                         .index
                         .map_or(self.queue.len(), |c| c + 1)
@@ -2401,18 +2405,18 @@ impl App {
                     self.queue.insert(at, track);
                     self.after_queue_change("Playing next");
                 }
-                1 => {
+                "Add to queue" => {
                     self.queue.push(track);
                     self.after_queue_change("Added to queue");
                 }
-                2 => self.share_track(&track),
-                3 if removable => self.remove_from(list, index, &track),
-                i if i == 3 + usize::from(removable) => self.toggle_block_song(&track),
-                i if i == 4 + usize::from(removable) => {
-                    self.toggle_block_artist(&js::str_or_empty(track.get("artist")))
-                }
+                "Add to playlist" => self.open_add_menu(list, index),
+                "Share" => self.share_track(&track),
+                s if s.starts_with("Remove from") => self.remove_from(list, index, &track),
+                "Block song" | "Unblock song" => self.toggle_block_song(&track),
+                "Unblock artist" => self.toggle_block_artist(&js::str_or_empty(track.get("artist"))),
+                "Go to song" => self.open_song_page(),
+                "Go to artist" => self.open_artist_page(&js::str_or_empty(track.get("artist"))),
                 _ => {}
-                },
             },
             Some(Menu::Playlist { id }) => {
                 let label = self.ui.get_menu_items().row_data(i).unwrap_or_default();

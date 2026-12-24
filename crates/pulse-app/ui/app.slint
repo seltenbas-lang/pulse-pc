@@ -88,6 +88,13 @@ export struct LyricLine {
 
 // The original's user settings (app.js keys in comments); Rust loads them from the store and saves
 // what `set` reports. Bools travel as 0/1.
+// where a menu was asked for (a right-click, or the ⋯ pressed), so on a computer it opens there as
+// a small popup; x < 0: not known, it opens in the middle (and on a phone always from the bottom)
+global MenuAt {
+    in-out property <length> x: -1px;
+    in-out property <length> y;
+}
+
 export global Prefs {
     in-out property <bool> show-local: true;       // pulse_show_local
     in-out property <bool> hide-engine;            // pulse_hide_engine_btns
@@ -485,7 +492,13 @@ component TrackRowItem inherits Rectangle {
     animate background { duration: (120ms) * Prefs.motion; }
     rip := Ripple { border-radius: root.border-radius; }
     ta := TouchArea {
-        pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { rip.start(self.mouse-x, self.mouse-y); } } clicked => { root.clicked(); } }
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) {
+                MenuAt.x = self.absolute-position.x + self.mouse-x; MenuAt.y = self.absolute-position.y + self.mouse-y;
+                root.more();
+            } else if (ev.kind == PointerEventKind.down) { rip.start(self.mouse-x, self.mouse-y); }
+        }
+        clicked => { root.clicked(); } }
     HorizontalLayout {
         padding-left: 6px; padding-right: 6px; spacing: 12px;
         Art { source: item.art; blank: true; width: 44px; height: 44px; y: 8px; }
@@ -504,7 +517,10 @@ component TrackRowItem inherits Rectangle {
         }
         if root.show-fav: IconButton { width: root.btn; height: root.btn; y: (60px - root.btn) / 2; icon-size: 16px; stroke-path: Icons.heart; fill-path: item.favorite ? Icons.heart : ""; clicked => { root.fav(); } }
         IconButton { width: root.btn; height: root.btn; y: (60px - root.btn) / 2; icon-size: 16px; stroke-path: Icons.plus; clicked => { root.add(); } }
-        IconButton { width: root.btn; height: root.btn; y: (60px - root.btn) / 2; icon-size: 16px; fill-path: Icons.more-fill; clicked => { root.more(); } }
+        IconButton {
+            width: root.btn; height: root.btn; y: (60px - root.btn) / 2; icon-size: 16px; fill-path: Icons.more-fill;
+            clicked => { MenuAt.x = self.absolute-position.x + self.width; MenuAt.y = self.absolute-position.y + self.height; root.more(); }
+        }
     }
 }
 
@@ -949,7 +965,11 @@ component LibRow inherits Rectangle {
     height: 64px;
     border-radius: 8px;
     background: root.active ? Theme.ov.with-alpha(0.10) : ta.has-hover ? Theme.ov.with-alpha(0.05) : transparent;
-    ta := TouchArea { clicked => { root.clicked(); } }
+    callback context;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { MenuAt.x = self.absolute-position.x + self.mouse-x; MenuAt.y = self.absolute-position.y + self.mouse-y; root.context(); } }
+    }
     HorizontalLayout {
         padding: 8px; spacing: 12px;
         Rectangle {
@@ -1136,6 +1156,8 @@ export component AppWindow inherits Window {
     callback more(int, int);
     callback menu-action(int);
     callback tile-clicked(int);
+    callback tile-context(int);
+    callback playlist-context(int);
     callback playlist-clicked(int);
     callback new-playlist();
     callback set-repeat-range(int);
@@ -1368,7 +1390,10 @@ export component AppWindow inherits Window {
                             border-radius: Prefs.corner-m; clip: true;
                             background: t.kind < 0 ? transparent : ta.pressed ? Theme.menu : ta.has-hover ? Theme.thumb : Theme.tile;
                             animate background { duration: (120ms) * Prefs.motion; }
-                            ta := TouchArea { enabled: t.kind >= 0; clicked => { root.tile-clicked(i); } }
+                            ta := TouchArea {
+                                enabled: t.kind >= 0; clicked => { root.tile-clicked(i); }
+                                pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { MenuAt.x = self.absolute-position.x + self.mouse-x; MenuAt.y = self.absolute-position.y + self.mouse-y; root.tile-context(i); } }
+                            }
                             if t.kind >= 0: HorizontalLayout {
                                 spacing: 12px; padding-right: 12px;
                                 Rectangle {
@@ -1430,6 +1455,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         pointer-event(e) => {
+                                            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { MenuAt.x = self.absolute-position.x + self.mouse-x; MenuAt.y = self.absolute-position.y + self.mouse-y; root.playlist-context(i); }
                                             if (e.kind == PointerEventKind.down) { root.card-dragged = false; }
                                             if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
                                                 if (root.card-drag >= 0 && root.card-target != root.card-drag) { root.playlist-moved(root.card-drag, root.card-target); }
@@ -2223,6 +2249,7 @@ export component AppWindow inherits Window {
                             title: pl.title; subtitle: "Playlist · " + pl.subtitle; art: pl.art; icon: Icons.music;
                             active: root.page == 5 && root.playlist-name == pl.title;
                             clicked => { root.playlist-clicked(i); }
+                            context => { root.playlist-context(i); }
                         }
                     }
                     if root.lib-filter != 2 && root.playlists.length == 0: Text {
@@ -2578,23 +2605,59 @@ export component AppWindow inherits Window {
     }
 
     // ---------- a song's menu (…) ----------
+    // on a computer with a known spot: a small popup there (Spotify's context menu), no dimming;
+    // otherwise a sheet in the middle (from the bottom on a phone)
+    property <bool> menu-pop: Screen.wide && MenuAt.x >= 0;
+    changed menu-open => { if (!root.menu-open) { MenuAt.x = -1px; } }
+    function menu-icon(l: string) -> string {
+        if (l == "Play next") { return "M4 6h11M4 12h11M4 18h7M16 15l5 3-5 3z"; }
+        if (l == "Add to queue") { return Icons.queue-music; }
+        if (l == "Add to playlist") { return Icons.plus; }
+        if (l == "Share") { return "M4 13v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M16 7l-4-4-4 4M12 3v12"; }
+        if (l == "Play") { return "M7 4.5v15l12-7.5z"; }
+        if (l == "Rename" || l == "Add description" || l == "Edit description") { return "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"; }
+        if (l == "Change cover" || l == "Remove cover") { return Icons.image; }
+        if (l == "Delete playlist") { return Icons.trash; }
+        if (l == "Go to song") { return Icons.music; }
+        if (l == "Go to artist") { return "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"; }
+        if (l == "Block song" || l == "Unblock song" || l == "Unblock artist") { return "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8"; }
+        if (l == "Remove from favorites" || l == "Remove from history" || l == "Remove from queue" || l == "Remove from this playlist") { return "M8 12h8M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"; }
+        return "";
+    }
     if root.menu-open: Rectangle {
-        background: #00000080;
-        TouchArea { clicked => { root.menu-open = false; } }
+        background: root.menu-pop ? transparent : #00000080;
+        TouchArea {
+            clicked => { root.menu-open = false; }
+            // a right-click elsewhere closes this one (and doesn't reach what's underneath)
+            pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu-open = false; } }
+        }
         Rectangle {
-            width: Screen.wide ? 360px : root.width - 16px; x: (root.width - self.width) / 2;
-            y: Screen.wide ? (root.height - self.height) / 2 : root.height - root.bottom-inset - self.height - 8px;
+            width: root.menu-pop ? 264px : Screen.wide ? 360px : root.width - 16px;
+            x: root.menu-pop ? max(8px, min(MenuAt.x, root.width - self.width - 8px)) : (root.width - self.width) / 2;
+            y: root.menu-pop ? (MenuAt.y + self.height > root.height - 8px ? max(8px, MenuAt.y - self.height) : MenuAt.y)
+                : Screen.wide ? (root.height - self.height) / 2 : root.height - root.bottom-inset - self.height - 8px;
             height: menu.preferred-height;
-            border-radius: 28px; background: Theme.sheet;
+            border-radius: root.menu-pop ? 8px : 28px; background: root.menu-pop ? Theme.menu : Theme.sheet;
+            drop-shadow-blur: root.menu-pop ? 24px : 0px; drop-shadow-color: #00000099; drop-shadow-offset-y: 6px;
+            border-width: root.menu-pop ? 1px : 0px; border-color: Theme.ov.with-alpha(0.08);
             TouchArea { }
             menu := VerticalLayout {
-                padding: 12px;
-                if root.menu-title != "": Text { text: root.menu-title; color: Theme.muted; font-size: (12.35px) * Theme.fk; height: 36px; vertical-alignment: center; overflow: elide; }
+                padding: root.menu-pop ? 4px : 12px;
+                if root.menu-title != "": Text {
+                    text: root.menu-title; color: Theme.muted; font-size: (root.menu-pop ? 11.4px : 12.35px) * Theme.fk;
+                    height: root.menu-pop ? 30px : 36px; vertical-alignment: center; overflow: elide;
+                    x: root.menu-pop ? 10px : 0px; width: parent.width - (root.menu-pop ? 28px : 24px);
+                }
+                if root.menu-title != "" && root.menu-pop: Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.ov.with-alpha(0.10); } }
                 for label[i] in root.menu-items: Rectangle {
-                    height: 48px; border-radius: 16px;
-                    background: ita.pressed ? Theme.ov.with-alpha(0.078) : ita.has-hover ? Theme.ov.with-alpha(0.05) : transparent;
-                    ita := TouchArea { clicked => { root.menu-open = false; root.menu-action(i); } }
-                    Text { x: 16px; text: label; color: Theme.text; font-size: (14.25px) * Theme.fk; }
+                    height: root.menu-pop ? 38px : 48px; border-radius: root.menu-pop ? 4px : 16px;
+                    background: ita.pressed ? Theme.ov.with-alpha(0.10) : ita.has-hover ? Theme.ov.with-alpha(0.07) : transparent;
+                    ita := TouchArea { mouse-cursor: pointer; clicked => { root.menu-open = false; root.menu-action(i); } }
+                    HorizontalLayout {
+                        padding-left: root.menu-pop ? 10px : 16px; padding-right: 10px; spacing: 12px;
+                        if root.menu-icon(label) != "": Icon { stroke-path: root.menu-icon(label); tint: Theme.muted; width: 18px; height: 18px; y: (parent.height - self.height) / 2; }
+                        Text { text: label; color: Theme.text; font-size: (root.menu-pop ? 13.3px : 14.25px) * Theme.fk; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
                 }
             }
         }

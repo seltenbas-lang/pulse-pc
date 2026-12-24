@@ -55,10 +55,17 @@ impl App {
     }
 
     pub(super) fn open_playlist_menu(&mut self) {
-        let Some(i) = self.playlist else { return };
+        if let Some(i) = self.playlist {
+            self.playlist_menu_at(i);
+        }
+    }
+
+    /// The menu of playlist `i` (its page's ⋯, or a right-click on it on Home or in the sidebar).
+    pub(super) fn playlist_menu_at(&mut self, i: usize) {
         let Some(p) = self.store.list(PLAYLISTS).get(i).cloned() else { return };
         let described = !js::str_or_empty(p.get("description")).is_empty();
         let mut items: Vec<SharedString> = vec![
+            "Play".into(),
             "Rename".into(),
             if described { "Edit description" } else { "Add description" }.into(),
             "Change cover".into(),
@@ -75,6 +82,13 @@ impl App {
 
     pub(super) fn playlist_menu_action(&mut self, id: String, label: &str) {
         match label {
+            "Play" => {
+                let tracks = self
+                    .playlist_at(&id)
+                    .map(|i| js::list(self.store.list(PLAYLISTS)[i].get("tracks")).to_vec())
+                    .unwrap_or_default();
+                self.play_list(tracks, 0);
+            }
             "Rename" => self.ask_rename_playlist(id),
             "Add description" | "Edit description" => self.ask_describe_playlist(id),
             "Change cover" => self.choose_playlist_cover(id),
